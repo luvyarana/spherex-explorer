@@ -1,0 +1,32 @@
+# SPHEREx Explorer — Python Backend Dependencies
+# Do not pin versions here until they have been verified against Python 3.12
+# and tested on the shared development environment.
+# Run: pip install -r requirements.txt  (inside an activated .venv)
+
+# ── Web framework ──────────────────────────────────────────────────────────────
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+
+# ── Database ───────────────────────────────────────────────────────────────────
+sqlalchemy
+alembic
+asyncpg          # async PostgreSQL driver for SQLAlchemy async mode
+psycopg2-binary  # sync driver; keep until async migration is complete
+
+# ── HTTP client (testing + internal requests) ──────────────────────────────────
+httpx
+
+# ── Scientific computing ───────────────────────────────────────────────────────
+numpy
+scipy
+astropy
+photutils
+opencv-python-headless
+matplotlib
+reproject          # conditional: WCS-based image alignment
+
+# ── Testing ────────────────────────────────────────────────────────────────────
+pytest
+pytest-asyncio

@@ -218,3 +218,43 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ── SPHEREx Explorer additions ─────────────────────────────────────────────────
+
+# Virtual environments (already covered above, explicit aliases added for clarity)
+.venv/
+
+# Pytest and type-checker caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node / frontend build outputs
+node_modules/
+dist/
+coverage/
+
+# IDE and OS artefacts
+.DS_Store
+.idea/
+.vscode/
+
+# Astronomical datasets — keep directories tracked via .gitkeep
+data/raw/*
+data/processed/*
+data/samples/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/samples/.gitkeep
+
+# Scientific file formats — never commit large FITS files
+*.fits
+*.fits.gz
+*.fz
