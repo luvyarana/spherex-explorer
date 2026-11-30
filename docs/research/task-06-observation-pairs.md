@@ -83,3 +83,37 @@ over a region, with the WCS validated under Task 5. M101 is the pointing
 reference for this screen. A moving target or expected rate and a
 centroid precision estimate are still needed for a motion feasibility
 decision.
+
+## Shared coverage near M101
+
+For the two leading May 10–May 29 pairs, I sampled a 41 × 41 sky grid
+centered on M101, extending 100 arcseconds in each direction with a
+5-arcsecond step. I projected the same sky positions into each cutout
+with its celestial TAN-SIP WCS and sampled the nearest native pixel.
+These counts describe sampled sky positions within this grid.
+
+The screening mask required finite science data, finite positive
+variance, and flags of either zero or SOURCE-only (bit 21). IRSA
+identifies SOURCE as a known-source marker that may be nominal depending
+on the operation. This screen excludes every other set bit. A separate
+check requires zero flags to show the effect of excluding SOURCE pixels.
+[IRSA flag definitions](https://irsa.ipac.caltech.edu/onlinehelp/spherex/spherex/sp.html)
+
+| Pair | In both cutouts | Finite science and positive variance in both | Pass screening mask in both | Zero flags in both |
+| --- | ---: | ---: | ---: | ---: |
+| `0346_4` / `0584_2` | 1681/1681 | 1681/1681 | 1644/1681 (97.80%) | 0/1681 |
+| `0346_3` / `0584_1` | 1681/1681 | 1681/1681 | 1514/1681 (90.07%) | 0/1681 |
+
+`0346_4` / `0584_2` remains the lead pair by approximate passband overlap
+and shared coverage under this mask. Every sampled pixel in these four
+cutouts has SOURCE set, so these counts do not establish usable
+source-free background for subtraction near M101. They also do not
+verify cross-epoch image registration.
+
+For an independent, equal per-epoch centroid uncertainty of σ arcsec
+along the direction of motion, the displacement uncertainty is √2 × σ.
+At a provisional 3σ threshold over 18.682 days, the minimum detectable
+rate would be approximately 0.227 × σ arcsec/day, before adding
+registration uncertainty. Applying this estimate requires a moving
+target or expected rate, a measured centroid precision, and Task 5 WCS
+validation.
