@@ -1,6 +1,6 @@
 # SPHEREx Explorer — Frontend
 
-React.js web application for the SPHEREx Explorer platform.
+Directory scaffold for the planned React.js web application.
 
 ## Technology Stack
 
@@ -17,7 +17,7 @@ React.js web application for the SPHEREx Explorer platform.
 
 ```
 frontend/
-├── public/          Static assets served as-is (favicon, index.html)
+├── public/          Static assets served as-is (for example, a favicon)
 ├── src/
 │   ├── assets/      Images, icons, and other static resources
 │   ├── components/  Reusable UI components
@@ -43,5 +43,5 @@ npm run dev
 ## Notes
 
 - Do not use TypeScript in this project.
-- Backend API base URL is configured via environment variable (see `.env.example`).
-- Testing uses Vitest and React Testing Library.
+- Frontend API base URL configuration is planned.
+- Vitest and React Testing Library are planned for frontend testing.

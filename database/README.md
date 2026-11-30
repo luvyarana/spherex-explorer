@@ -1,6 +1,6 @@
 # SPHEREx Explorer — Database
 
-This directory contains documentation and migration files for the PostgreSQL database used by SPHEREx Explorer.
+This directory holds documentation and a placeholder for SPHEREx Explorer’s PostgreSQL migrations.
 
 ## Technology Stack
 
@@ -23,17 +23,21 @@ database/
 
 ## Status
 
-> **Migrations not yet initialised.** Database tables and Alembic migrations will be created in the database design phase.
+> **Implementation pending.** The nine-entity design is documented in the shared ER diagram and implementation plan v1.1. ORM models, database tables, and Alembic migrations are pending.
 
 ## Schema Overview (planned)
 
-The following entities are planned for the initial schema:
+The agreed design defines nine entities:
 
-- **observations** — SPHEREx FITS observation records and metadata
-- **detections** — Astronomical sources detected in each observation
-- **candidates** — Cross-epoch source associations and motion candidates
-- **processing_jobs** — Tracking of background processing tasks
-- **artifacts** — Generated scientific outputs (processed images, catalogues)
+- `spectral_band` — Wavelength band definitions for observations
+- `observation` — Archive FITS products and their metadata
+- `spatial_footprint` — Optional sky coverage for an observation
+- `comparison_job` — Comparison runs and their parameters and status
+- `comparison_input` — Observations selected for a comparison job
+- `processing_artifact` — Outputs produced by a comparison job
+- `detection` — Sources measured in comparison inputs
+- `candidate_track` — Candidate moving-object tracks
+- `track_detection` — Links between candidate tracks and detections
 
 ## Getting Started (future)
 

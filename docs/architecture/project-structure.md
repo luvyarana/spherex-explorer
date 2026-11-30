@@ -98,9 +98,9 @@ Local astronomical data storage. **Large files must never be committed to Git.**
 |---|---|
 | `data/raw/` | Original unmodified FITS observations downloaded from IRSA/SPHEREx. Excluded from Git. |
 | `data/processed/` | Outputs of the scientific pipeline (source catalogues, processed images). Excluded from Git. |
-| `data/samples/` | Small approved sample FITS files used for testing and development. Excluded from Git by default; approved samples may be explicitly tracked. |
+| `data/samples/` | Local sample FITS files used for testing and development. Contents are ignored by Git. |
 
-> Git only tracks the `.gitkeep` marker files in each sub-directory. Never commit `*.fits`, `*.fits.gz`, or `*.fz` files.
+> Git tracks the `.gitkeep` markers in these local data directories. The implementation plan treats synthetic test fixtures separately in `tests/fixtures/`. The current checkout has no fixture suite.
 
 ---
 
@@ -135,7 +135,7 @@ Unit tests that belong to a single layer live in that layer's own `tests/` sub-d
 
 ---
 
-## Layer Communication
+## Planned Layer Communication
 
 ### React ↔ FastAPI
 
@@ -149,8 +149,8 @@ Frontend (Vite dev server :5173)
 ```
 
 - All API modules live in `frontend/src/services/`.
-- API base URL is configured via an environment variable (see `.env.example`).
-- CORS is configured in the FastAPI application to allow requests from the frontend origin.
+- Frontend API base URL configuration is planned.
+- The FastAPI application will configure CORS to allow requests from the frontend origin.
 - The frontend receives JSON responses; it does not query the database directly.
 
 ### FastAPI ↔ Scientific Modules
@@ -164,7 +164,7 @@ API endpoint  →  Service layer  →  Scientific module function
 ```
 
 - Scientific modules are pure Python functions with no FastAPI dependency.
-- Long-running processing steps will be tracked as `processing_jobs` in the database.
+- Long-running processing steps will be tracked as `comparison_job` records in the database.
 - Results (source catalogues, motion candidates) are written to PostgreSQL and optionally to `data/processed/`.
 
 ### FastAPI ↔ PostgreSQL
@@ -229,9 +229,9 @@ Agree on interface changes before modifying shared modules.
 | `backend/app/main.py` | ✅ Minimal health endpoint |
 | `backend/requirements.txt` | ✅ Initial dependency list (unpinned) |
 | `.env.example` | ✅ Placeholder configuration |
-| Database schema | 🔲 Not yet designed |
+| Database schema | Nine-entity design documented in the [database README](../../database/README.md). ORM models and tables are pending. |
 | Alembic migrations | 🔲 Not yet initialised |
-| FastAPI routes | 🔲 Not yet implemented |
+| Science API routes | 🔲 Not yet implemented |
 | React application | 🔲 Not yet scaffolded |
 | Scientific modules | 🔲 Not yet implemented |
 

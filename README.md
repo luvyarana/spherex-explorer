@@ -2,6 +2,8 @@
 
 ### Academic Project (AP)
 
+**Current status:** The repository contains the initial folder structure, an unpinned Python dependency list, and a minimal backend health endpoint. The frontend, database models and migrations, scientific pipeline, and tests are planned.
+
 An astronomical image-analysis system designed to identify and track potential moving celestial objects across multiple observations.
 
 ---
@@ -59,7 +61,7 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 ## Technology Stack
 
-> **Status:** Finalised for Version 1. Technologies listed as *planned* are not yet installed or implemented.
+> **Status:** Finalised for Version 1. The tables describe the intended stack and its implementation status.
 >
 > **Machine learning is excluded from Version 1.** No ML frameworks, model directories, or training pipelines will be introduced in the current scope.
 >
@@ -69,7 +71,7 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 | Technology | Version | Purpose | Status |
 | --- | --- | --- | --- |
-| Python | 3.12 | Primary language for scientific processing and backend development | ✅ Environment ready |
+| Python | 3.12 | Primary language for scientific processing and backend development | Basic local Python setup verified |
 | Astropy | — | FITS file reading, astronomical metadata, WCS coordinate handling | Planned |
 | NumPy | — | Multidimensional numerical array operations on image data | Planned |
 | SciPy | — | Numerical and statistical operations | Planned |
@@ -82,7 +84,7 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 | Technology | Purpose | Status |
 | --- | --- | --- |
-| FastAPI | REST API framework — exposes endpoints between frontend and processing pipeline | Planned |
+| FastAPI | REST API framework — exposes endpoints between frontend and processing pipeline | Health endpoint stub |
 | Pydantic | Request and response schema validation | Planned |
 | Uvicorn | ASGI server for FastAPI | Planned |
 
@@ -198,7 +200,7 @@ spherex-explorer/
 ├── data/                 Local astronomical data (excluded from Git)
 │   ├── raw/              Original FITS observations
 │   ├── processed/        Pipeline outputs
-│   └── samples/          Small approved test samples
+│   └── samples/          Local samples for testing
 │
 ├── docs/                 Technical and scientific documentation
 │   ├── architecture/     System design and interface contracts
