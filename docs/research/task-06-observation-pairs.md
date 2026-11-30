@@ -20,3 +20,36 @@ Coverage is verified at the reference coordinate. The extent of usable
 shared coverage, target-pixel quality, and motion feasibility still need
 evaluation for any shortlisted pair. No moving target or centroid precision
 estimate has been established for this screening.
+
+## Expanded screening of the May 10 and May 15 sequences
+
+I screened all four D2 exposures from each of the two selected sequences.
+The original exposures were checked as full FITS files. For the six
+additional exposures, I used [IRSA cutouts](https://irsa.ipac.caltech.edu/data/SPHEREx/docs/cutout_tool.html)
+centered on the same M101 coordinate with `size=0.1` degrees. The
+[IRSA archive query](https://irsa.ipac.caltech.edu/SIA?COLLECTION=spherex_dr1&POS=circle+210.80227+54.34895+0.000001&RESPONSEFORMAT=HTML)
+provides the full product links. Wavelength and bandwidth were evaluated
+at the target using the alternate spectral WCS, as in the Task 4 audit.
+
+| IRSA observation ID | Exposure midpoint (UTC) | Local wavelength (µm) | Local bandwidth (µm) |
+| --- | --- | ---: | ---: |
+| `2025W19_2B_0346_1` | 2025-05-10 17:05:35.300 | 1.506421 | 0.036953 |
+| `2025W19_2B_0346_2` | 2025-05-10 17:07:44.231 | 1.542886 | 0.037654 |
+| `2025W19_2B_0346_3` | 2025-05-10 17:09:53.161 | 1.580191 | 0.038215 |
+| `2025W19_2B_0346_4` | 2025-05-10 17:12:02.092 | 1.618063 | 0.038835 |
+| `2025W20_2D_0065_1` | 2025-05-15 21:00:49.327 | 1.193836 | 0.028848 |
+| `2025W20_2D_0065_2` | 2025-05-15 21:02:58.259 | 1.222354 | 0.029394 |
+| `2025W20_2D_0065_3` | 2025-05-15 21:05:07.189 | 1.251695 | 0.030035 |
+| `2025W20_2D_0065_4` | 2025-05-15 21:07:16.119 | 1.281404 | 0.030713 |
+
+All eight target positions had finite science values and finite positive
+variance at the nearest pixel. Each nearest pixel had raw flag
+`0x00200000`. Suitability under the release-specific flag policy remains
+unverified.
+
+**Result.** All 16 cross-date combinations from these two sequences are
+excluded for matched-passband subtraction at M101. Even the closest
+pair, `0346_1` and `0065_4`, differs by 0.225017 µm in central wavelength.
+Other observation sequences remain candidates. The final shortlist
+still requires verification of usable shared coverage, WCS, and motion
+feasibility for a chosen moving target.
