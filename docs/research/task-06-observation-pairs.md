@@ -189,3 +189,44 @@ photometry, or matched-passband subtraction under this screen.
 
 [August 4 full FITS](https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/2025W32_1A/l2b-v27-2026-226/6/level2_2025W32_1A_0105_1D6_spx_l2b-v27-2026-226.fits) ·
 [August 5 full FITS](https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/2025W32_1A/l2b-v27-2026-226/6/level2_2025W32_1A_0225_1D6_spx_l2b-v27-2026-226.fits)
+
+## Direct motion benchmark with 171 Ophelia
+
+The [SPHEREx science team](https://www.hou.usra.edu/meetings/lpsc2026/pdf/1833.pdf#page=2)
+has measured Ophelia in mission data. An [IRSA MOST search](https://irsa.ipac.caltech.edu/cgi-bin/MOST/nph-most?catalog=spherex&input_type=name_input&obj_name=20000171&obs_begin=2025+05+01&obs_end=2025+11+01&output_mode=Regular)
+returned 129 matching image rows for May through October 2025. I
+screened 14 D2 exposures with the predicted target within 1.55 degrees
+of the image center. The following DR1 pair combines clean peak pixels,
+usable target cores, and the closest local wavelengths among the
+different-date D2 pairs with clean peaks in that subset.
+
+| Exposure | MOST time (UTC) | Predicted ICRS RA, Dec (deg) | Fitted ICRS RA, Dec (deg) | Core pixels passing mask | Wavelength / bandwidth (µm) |
+| --- | --- | --- | --- | ---: | ---: |
+| `2025W31_1A_0538_4D2` | 2025-07-30 21:07:24.386 | 37.702383, 12.115169 | 37.702474, 12.115217 | 20/21 | 1.251589 / 0.029967 |
+| `2025W31_2A_0552_1D2` | 2025-08-03 06:27:03.236 | 38.222978, 12.247950 | 38.223216, 12.247938 | 20/20 | 1.282172 / 0.030778 |
+
+I used 0.1-degree IRSA cutouts centered independently on each MOST
+prediction. Both passed the FITS structure check. Peak pixels had only
+the SOURCE flag. The core mask uses the same 2.5-pixel radius and
+finite-data, positive-variance, zero-or-SOURCE rules as the Vesta check.
+For the centroids I fitted a variance-weighted, axis-aligned Gaussian
+with a constant background to passing pixels within four pixels
+of each prediction. The fitted centroids are 0.37 and 0.84 arcseconds
+from the tabulated predictions.
+
+Over 81.33 hours the fitted positions are separated by 1893.73 arcseconds
+(31.56 arcminutes), compared with 1893.28 arcseconds predicted by MOST.
+The 0.45 arcsecond difference is descriptive. This was a
+prediction-centered test using a simple centroid model. It leaves blind
+recovery, independent WCS validation, and astrometric error calibration
+open. Each cutout samples a different patch, so shared usable full-frame
+coverage has not been measured here.
+
+**Decision.** Advance this pair as a direct-source motion benchmark.
+The local wavelength gap is 0.030583 µm and the center ± half-bandwidth
+intervals fall about 0.000211 µm short of overlapping. Keep this pair
+out of matched-passband subtraction pending a separate spectral
+compatibility check.
+
+[July 30 full FITS](https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/2025W31_1A/l2b-v27-2026-222/2/level2_2025W31_1A_0538_4D2_spx_l2b-v27-2026-222.fits) ·
+[August 3 full FITS](https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/2025W31_2A/l2b-v27-2026-225/2/level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits)
