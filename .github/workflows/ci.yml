@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python lint and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to commit SHAs (plan step 0.3); the tag is in the comment.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.9.7"
+
+      - name: Install locked dependencies (Python version from .python-version)
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Pytest
+        run: uv run pytest
+
+  frontend:
+    name: Frontend lint, format and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Prettier format check
+        run: npm run format:check
+
+      - name: Production build
+        run: npm run build
+
+  database:
+    name: Database schema tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A throwaway PostgreSQL 17 container that exists only for this job.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: spherex
+          POSTGRES_PASSWORD: ci-only-throwaway  # not a secret: the container is deleted after the job
+          POSTGRES_DB: spherex_schema_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U spherex"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: spherex
+      PGPASSWORD: ci-only-throwaway
+      PGDATABASE: spherex_schema_test
+    defaults:
+      run:
+        working-directory: docs/database
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Apply schema.sql
+        run: |
+          psql --version
+          psql -X -v ON_ERROR_STOP=1 -f schema.sql
+
+      - name: Run structural tests (fails if any test fails)
+        run: psql -X -v ON_ERROR_STOP=1 -f test_schema.sql
+
+      - name: Check the ER diagram and schema agree
+        run: python3 check_consistency.py --static

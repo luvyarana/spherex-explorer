@@ -1,0 +1,50 @@
+[project]
+name = "spherex-explorer"
+version = "0.1.0"
+description = "Multi-epoch spectral exploration and detection and tracking of moving objects in NASA SPHEREx observations."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Sainy Verma" },
+    { name = "Luvya Rana" },
+]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "astropy>=8.0.3",
+    "numpy>=2.5.5",
+    "photutils>=3.1.1",
+    "reproject>=0.21.0",
+    "scipy>=1.18.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["workers/reduction/spherex_reduction"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# check_consistency.py is the October design tool, committed unchanged; its
+# Ruff clean-up (mostly long SQL strings) is a separate follow-up commit.
+extend-exclude = ["apps/web", "docs/database/check_consistency.py"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, bugbear, pyupgrade
+select = ["E", "F", "I", "B", "UP"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["spherex_reduction"]

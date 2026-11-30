@@ -2,7 +2,7 @@
 
 ### Academic Project (AP)
 
-**Current status:** The repository contains the initial folder structure, an unpinned Python dependency list, and a minimal backend health endpoint. The frontend, database models and migrations, scientific pipeline, and tests are planned.
+**Current status:** The repository includes a React/Vite scaffold, locked Python dependencies, the nine-entity SQL schema, and automated checks. The API has a minimal health stub. Scientific processing, ORM models, and migrations are planned.
 
 An astronomical image-analysis system designed to identify and track potential moving celestial objects across multiple observations.
 
@@ -71,14 +71,14 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 | Technology | Version | Purpose | Status |
 | --- | --- | --- | --- |
-| Python | 3.12 | Primary language for scientific processing and backend development | Basic local Python setup verified |
-| Astropy | — | FITS file reading, astronomical metadata, WCS coordinate handling | Planned |
-| NumPy | — | Multidimensional numerical array operations on image data | Planned |
-| SciPy | — | Numerical and statistical operations | Planned |
-| Photutils | — | Astronomical source detection and aperture photometry | Planned |
+| Python | 3.12 | Primary language for scientific processing and backend development | Pinned in `.python-version` |
+| Astropy | — | FITS file reading, astronomical metadata, WCS coordinate handling | Locked dependency |
+| NumPy | — | Multidimensional numerical array operations on image data | Locked dependency |
+| SciPy | — | Numerical and statistical operations | Locked dependency |
+| Photutils | — | Astronomical source detection and aperture photometry | Locked dependency |
 | OpenCV | — | Image processing and object grouping | Planned |
 | Matplotlib | — | Scientific visualisation and figure generation | Planned |
-| Reproject | — | WCS-based image alignment across observation epochs *(conditional — applied only when scientifically appropriate)* | Planned |
+| Reproject | — | WCS-based image alignment across observation epochs *(conditional — applied only when scientifically appropriate)* | Locked dependency |
 
 ### Backend
 
@@ -92,10 +92,10 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 | Technology | Purpose | Status |
 | --- | --- | --- |
-| React.js | Component-based user interface framework | Planned |
-| JavaScript (ES6+) | Frontend application language *(TypeScript is not used)* | Planned |
-| Vite | Development server and production bundler | Planned |
-| CSS3 | Styling and responsive layouts | Planned |
+| React.js | Component-based user interface framework | Scaffolded |
+| JavaScript (ES6+) | Frontend application language *(TypeScript is not used)* | In use |
+| Vite | Development server and production bundler | Configured |
+| CSS3 | Styling and responsive layouts | In use |
 | Fetch API | HTTP communication with the FastAPI backend | Planned |
 | Aladin Lite | Interactive sky visualisation *(future evaluation — not part of V1 scope)* | Future |
 
@@ -103,7 +103,7 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 | Technology | Purpose | Status |
 | --- | --- | --- |
-| PostgreSQL | Persistent storage for observations, detections, candidates, and processing jobs | Planned |
+| PostgreSQL | Persistent storage for observations, detections, candidates, and processing jobs | SQL schema and CI tests |
 | SQLAlchemy | Python ORM and query layer | Planned |
 | Alembic | Database schema migration management | Planned |
 
@@ -117,7 +117,7 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 | Technology | Scope | Status |
 | --- | --- | --- |
-| Pytest | Backend and scientific module unit/integration tests | Planned |
+| Pytest | Scientific package and dependency smoke tests | Configured |
 | HTTPX | Async HTTP client for FastAPI endpoint testing | Planned |
 | Vitest | Frontend unit tests | Planned |
 | React Testing Library | React component testing | Planned |
@@ -162,59 +162,52 @@ These are intended outputs, not claims of validated detection performance. Actua
 
 ## Project Structure
 
-```
+```text
 spherex-explorer/
-│
-├── backend/              FastAPI REST API, database models, and processing orchestration
-│   ├── app/
-│   │   ├── api/          Route handlers (endpoints)
-│   │   ├── core/         Application configuration and cross-cutting concerns
-│   │   ├── models/       SQLAlchemy ORM models
-│   │   ├── schemas/      Pydantic request/response schemas
-│   │   ├── services/     Business logic and service layer
-│   │   └── main.py       FastAPI application entry point
-│   ├── tests/            Backend unit and integration tests
-│   └── requirements.txt  Python dependencies
-│
-├── frontend/             React.js web application (not yet scaffolded)
-│   ├── public/           Static assets
-│   └── src/
-│       ├── assets/       Images and icons
-│       ├── components/   Reusable UI components
-│       ├── pages/        Top-level page components
-│       ├── services/     Fetch API client modules
-│       ├── hooks/        Custom React hooks
-│       └── styles/       Global CSS
-│
-├── scientific/           Independent Python scientific processing modules
-│   ├── fits/             FITS reading and WCS handling
-│   ├── preprocessing/    Background estimation and quality masking
-│   ├── detection/        Source detection and photometry
-│   ├── alignment/        Conditional WCS-based image reprojection
-│   ├── tracking/         Cross-epoch source association and motion estimation
-│   └── validation/       Scientific validation and reproducibility utilities
-│
-├── database/             Database documentation and Alembic migrations
-│   └── migrations/       Auto-generated schema migration scripts
-│
-├── data/                 Local astronomical data (excluded from Git)
-│   ├── raw/              Original FITS observations
-│   ├── processed/        Pipeline outputs
-│   └── samples/          Local samples for testing
-│
-├── docs/                 Technical and scientific documentation
-│   ├── architecture/     System design and interface contracts
-│   ├── research/         Scientific research notes and references
-│   └── tasks/            Development tasks and milestones
-│
-├── scripts/              Development and data inspection utilities
-├── tests/                Shared integration and end-to-end tests
-│
-├── .env.example          Environment variable template
-└── README.md             This file
+├── apps/web/                         React and Vite frontend scaffold
+├── services/api/                     API service and minimal health stub
+├── workers/reduction/                Python scientific processing package
+├── packages/contracts/               Shared contracts placeholder
+├── infra/                            Infrastructure placeholder
+├── docs/
+│   ├── architecture/                 Project layout and component responsibilities
+│   └── database/                     V1 SQL schema, ER design, and schema tests
+├── tests/                            Python smoke tests
+│   └── fixtures/                     Reserved for tiny synthetic FITS fixtures
+├── data/                             Ignored local data, with directory markers
+├── scripts/                          Development utilities placeholder
+├── .github/workflows/ci.yml          Python, frontend, and database checks
+├── .python-version                   Python version used by the project
+├── pyproject.toml                     Python project and tool configuration
+└── uv.lock                           Locked Python dependencies
 ```
 
-For detailed architecture documentation, see [`docs/architecture/project-structure.md`](docs/architecture/project-structure.md).
+See the [architecture guide](docs/architecture/project-structure.md) and the
+[database schema documentation](docs/database/README.md).
+
+## Development Checks
+
+Run the Python checks from the repository root with Python 3.12 and uv available:
+
+```bash
+uv sync --locked
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest
+```
+
+For the frontend, use the Node version in `apps/web/.nvmrc`:
+
+```bash
+cd apps/web
+npm ci
+npm run lint
+npm run format:check
+npm run build
+```
+
+Database schema validation runs against PostgreSQL in CI. Follow the
+[database instructions](docs/database/README.md) to run it locally.
 
 ---
 

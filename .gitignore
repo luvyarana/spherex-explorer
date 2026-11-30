@@ -14,8 +14,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -219,42 +219,43 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# ── SPHEREx Explorer additions ─────────────────────────────────────────────────
+# ---------------------------------------------------------------------
+# SPHEREx Explorer additions
+# ---------------------------------------------------------------------
+# Note: "lib/" and "lib64/" above are anchored to the repository root so
+# they do not hide frontend source folders such as apps/web/src/lib.
 
-# Virtual environments (already covered above, explicit aliases added for clarity)
-.venv/
+# Scientific data: never commit archive FITS products or local data.
+# Tiny synthetic test fixtures are the only FITS files allowed (plan 0.4).
+*.fits
+*.fits.gz
+*.fits.fz
+*.fz
+!tests/fixtures/**/*.fits
+/data/*
+!/data/raw/
+!/data/processed/
+!/data/samples/
+/data/raw/*
+/data/processed/*
+/data/samples/*
+!/data/raw/.gitkeep
+!/data/processed/.gitkeep
+!/data/samples/.gitkeep
 
-# Pytest and type-checker caches
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
+# Node and frontend build output
+node_modules/
+apps/web/dist/
+.vite/
 
-# Environment and secrets
-.env
+# Environment files (a committed .env.example is allowed)
 .env.*
 !.env.example
 *.pem
 *.key
-
-# Node / frontend build outputs
-node_modules/
-dist/
 coverage/
 
-# IDE and OS artefacts
+# Operating system and editors
 .DS_Store
 .idea/
 .vscode/
-
-# Astronomical datasets — keep directories tracked via .gitkeep
-data/raw/*
-data/processed/*
-data/samples/*
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-!data/samples/.gitkeep
-
-# Scientific file formats — never commit large FITS files
-*.fits
-*.fits.gz
-*.fz
