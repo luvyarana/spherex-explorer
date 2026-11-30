@@ -106,3 +106,20 @@ jobs:
 
       - name: Check the ER diagram and schema agree
         run: python3 check_consistency.py --static
+
+      # Proposed v2 additions (pull request for review). The upgrade runs on
+      # the database the v1 tests just filled, so it is tested on real rows.
+      - name: Upgrade to v2 and run the v2 tests
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v2.sql
+
+      - name: Roll back v2 to v1 and rerun the v1 tests
+        env:
+          PGDATABASE: spherex_rollback_test
+        run: |
+          createdb spherex_rollback_test
+          psql -X -v ON_ERROR_STOP=1 -f schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v2_rollback.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema.sql

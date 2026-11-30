@@ -114,3 +114,36 @@ psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f test_schema.sql
 ```
 
 All tests should pass: the last lines print `passed | failed` as `40 | 0`, and `psql` exits with an error if any test fails.
+
+## Proposed v2 additions (under review)
+
+The v2 files add what the Final Classical V1 Tracker needs and the nine tables cannot store. They keep all nine v1 tables and only add tables, columns and wider checks; one key changes so a job can use two planes of the same FITS file. The diagram above still shows v1 and is updated once v2 is approved.
+
+| File | What it is |
+| --- | --- |
+| [schema_v2_additions.sql](schema_v2_additions.sql) | Upgrade from v1 to v2 |
+| [schema_v2_rollback.sql](schema_v2_rollback.sql) | Downgrade from v2 to v1; refuses, changing nothing, if data exists that v1 cannot hold |
+| [test_schema_v2.sql](test_schema_v2.sql) | Tests for every v2 addition |
+| [test_schema_v2_rollback.sql](test_schema_v2_rollback.sql) | Tests that the rollback refuses when it must and restores v1 when it can |
+
+What v2 adds, with the tracker tasks that need it:
+
+| Change | Tasks |
+| --- | --- |
+| Job states queued, running, retrying, succeeded, rejected, failed; job type; reason code; attempt count; lease token and expiry; execution signature (at most one succeeded job per signature) | 31, A1, A5, A24, A27 |
+| Observation: data release, SHA-256, retrieval time, native time and time scale | A5, A10 |
+| Plane selector on job inputs, detections, artifacts and measurements | Plan v1.3 section 1.2 |
+| Artifact types for variance, mask, significance, display tiles, CSV exports and run manifests, plus a checksum | 9, 16, 17, A6, A23 |
+| Detection sky position (RA/Dec) with uncertainties and correlation | A12 |
+| Track motion uncertainties, fit chi-square and quality flags | 22, A13 |
+| `candidate_review`: append-only review history | A16, A29 |
+| `source`: a fixed sky position for light curves of non-moving sources | A21, A22 |
+| `difference_residual` and `residual_detection`: signed residuals on difference images, kept apart from epoch detections | 17, 18, A12 |
+| `source_measurement`: photometry, forced flux, upper limits, explicit "unavailable" uncertainty and wavelength source | A17 to A23 |
+
+Run them on a scratch database that already has v1 applied:
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f schema_v2_additions.sql
+psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f test_schema_v2.sql
+```
