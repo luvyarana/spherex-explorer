@@ -14,8 +14,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -218,3 +218,32 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---------------------------------------------------------------------
+# SPHEREx Explorer additions
+# ---------------------------------------------------------------------
+# Note: "lib/" and "lib64/" above are anchored to the repository root so
+# they do not hide frontend source folders such as apps/web/src/lib.
+
+# Scientific data: never commit archive FITS products or local data.
+# Tiny synthetic test fixtures are the only FITS files allowed (plan 0.4).
+*.fits
+*.fits.gz
+*.fits.fz
+*.fz
+!tests/fixtures/**/*.fits
+/data/
+
+# Node and frontend build output
+node_modules/
+apps/web/dist/
+.vite/
+
+# Environment files (a committed .env.example is allowed)
+.env.*
+!.env.example
+
+# Operating system and editors
+.DS_Store
+.idea/
+.vscode/
