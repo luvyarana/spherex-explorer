@@ -150,3 +150,42 @@ insufficient for a comparative precision estimate.
 The lead pair is suitable for further testing. Task 5 WCS validation,
 independent reference-source matches, and a specified moving object or
 expected motion rate are required before deciding motion feasibility.
+
+## Known-object check with 4 Vesta
+
+An [IRSA MOST search for Vesta](https://irsa.ipac.caltech.edu/cgi-bin/MOST/nph-most?catalog=spherex&input_type=name_input&obj_name=20000004&obs_begin=2025+08+01&obs_end=2025+08+31&output_mode=Regular)
+returned eight DR1 image matches in August 2025. I selected two D6
+exposures at different times for a first check. MOST's tabulated
+positions are predictions. Their separation is 636.17 arcseconds in
+13.05 hours, or about 48.75 arcseconds per hour.
+
+| Exposure | MOST time (UTC) | Predicted ICRS RA, Dec (deg) | Local wavelength (µm) | Local bandwidth (µm) | Core pixels passing screen |
+| --- | --- | --- | ---: | ---: | ---: |
+| `2025W32_1A_0105_1D6` | 2025-08-04 11:04:03.539 | 222.866022, −11.907528 | 4.647436 | 0.036586 | 0/19 |
+| `2025W32_1A_0225_1D6` | 2025-08-05 00:07:01.931 | 223.024527, −11.992267 | 4.677170 | 0.036901 | 1/16 |
+
+Both full FITS files passed the Astropy structure check. Both predicted
+sky positions are on both science arrays. In a 5 × 5 window around
+the other epoch’s prediction, the peak was only 0.74 MJy/sr on
+August 4 and 0.97 MJy/sr on August 5.
+
+The brightest image pixel within four pixels of each prediction is
+within one pixel of the predicted position and exceeds 1,100 MJy/sr
+against a local background of about 1 MJy/sr. These are bright features
+consistent with Vesta. Both brightest pixels have BLOOM and OUTLIER
+set, as defined in the [IRSA flag guide](https://irsa.ipac.caltech.edu/onlinehelp/spherex/spherex/sp.html).
+The first also has OVERFLOW, while the second has TRANSIENT and
+SUR_ERROR. Within 2.5 pixels of the predicted position, the same
+conservative mask used for M101 leaves zero or one usable pixel.
+The MOST times are about 58 seconds earlier than the FITS exposure
+midpoints, so this check uses the positions as tabulated and does
+not attempt a midpoint astrometric fit.
+
+The local central wavelengths differ by 0.029735 µm. The approximate
+interval overlap is 0.007009 µm, about 19% of the narrower bandwidth.
+This pair demonstrates a bright moving-object candidate but is unsuitable
+as the clean Vesta validation pair for quantitative centroiding,
+photometry, or matched-passband subtraction under this screen.
+
+[August 4 full FITS](https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/2025W32_1A/l2b-v27-2026-226/6/level2_2025W32_1A_0105_1D6_spx_l2b-v27-2026-226.fits) ·
+[August 5 full FITS](https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/2025W32_1A/l2b-v27-2026-226/6/level2_2025W32_1A_0225_1D6_spx_l2b-v27-2026-226.fits)
