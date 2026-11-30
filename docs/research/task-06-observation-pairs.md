@@ -53,3 +53,33 @@ pair, `0346_1` and `0065_4`, differs by 0.225017 µm in central wavelength.
 Other observation sequences remain candidates. The final shortlist
 still requires verification of usable shared coverage, WCS, and motion
 feasibility for a chosen moving target.
+
+## Provisional shortlist from later dates
+
+I added eight DR1 D2 cutouts from the May 24, 26, and 29 archive results,
+using the same M101 coordinate, cutout size, and wavelength method as
+above. This gives 16 exposures and 100 cross-date combinations. As an
+initial screen, I approximated each band by its central wavelength plus
+or minus half its local bandwidth. Seven combinations overlapped by this
+measure. The table lists them in descending order of overlap.
+
+| Earlier observation | Later observation | Central wavelength gap (µm) | Approximate overlap (µm) | Midpoint separation (days) |
+| --- | --- | ---: | ---: | ---: |
+| `2025W19_2B_0346_4` | `2025W22_1B_0584_2` | 0.003462 | 0.035514 | 18.682 |
+| `2025W19_2B_0346_3` | `2025W22_1B_0584_1` | 0.003395 | 0.034904 | 18.682 |
+| `2025W21_2C_0401_4` | `2025W22_1B_0129_1` | 0.028463 | 0.006007 | 1.831 |
+| `2025W19_2B_0346_3` | `2025W22_1B_0584_2` | 0.034409 | 0.004257 | 18.683 |
+| `2025W19_2B_0346_2` | `2025W22_1B_0584_1` | 0.033911 | 0.004108 | 18.683 |
+| `2025W19_2B_0346_1` | `2025W22_1B_0129_2` | 0.035551 | 0.001004 | 16.037 |
+| `2025W20_2D_0065_4` | `2025W21_2C_0401_1` | 0.030670 | 0.000446 | 9.032 |
+
+Advance the two May 10–May 29 pairs to the next check. The other five
+combinations have much smaller approximate overlap. The proxy ranks
+candidates and leaves the response-curve and calibration checks open.
+
+All eight new target pixels had finite science values and positive finite
+variance. Usable shared coverage still requires a quality-mask check
+over a region, with the WCS validated under Task 5. M101 is the pointing
+reference for this screen. A moving target or expected rate and a
+centroid precision estimate are still needed for a motion feasibility
+decision.
