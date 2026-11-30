@@ -117,3 +117,36 @@ rate would be approximately 0.227 × σ arcsec/day, before adding
 registration uncertainty. Applying this estimate requires a moving
 target or expected rate, a measured centroid precision, and Task 5 WCS
 validation.
+
+## Preliminary cross-epoch position check
+
+I used the existing cutouts to estimate the scale of apparent positional
+offsets among candidate reference peaks. In each cutout I found local
+maxima in a 7 × 7 pixel window. I kept peaks at least five pixels from
+an edge whose full 7 × 7 stamp passed the coverage mask. I subtracted
+the median of stamp pixels at radius ≥3 pixels, required the peak
+signal to exceed ten times the square root of its variance, and used
+nonnegative background-subtracted weights inside a radius of 2.5 pixels
+to estimate the centroid. This is a peak-selection rule, not a
+measurement of integrated source signal-to-noise.
+
+I transformed the centroids with each cutout's celestial WCS and kept
+mutual nearest-neighbor matches separated by less than 3 arcseconds.
+For each pair I subtracted the component-wise median east/north offset
+and summarized the remaining radial offsets.
+
+| Pair | Peaks per epoch | Matches | Median east/north offset (arcsec) | Median radial residual (arcsec) |
+| --- | ---: | ---: | ---: | ---: |
+| `0346_4` / `0584_2` | 7 / 7 | 6 | −0.187 / +0.523 | 0.588 |
+| `0346_3` / `0584_1` | 7 / 3 | 2 | +1.414 / −0.505 | 0.332 |
+
+The leading pair's largest residual was about 2.74 arcseconds, which
+corresponds to about 0.15 arcsec/day over 18.682 days. This is a scale
+comparison only. It combines centroid scatter, WCS differences and
+possible matching errors. The small sample and the 3-arcsecond match
+cutoff limit what it can establish. The runner-up's two matches are
+insufficient for a comparative precision estimate.
+
+The lead pair is suitable for further testing. Task 5 WCS validation,
+independent reference-source matches, and a specified moving object or
+expected motion rate are required before deciding motion feasibility.
