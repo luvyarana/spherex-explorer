@@ -71,7 +71,7 @@ SELECT pg_temp.expect_fail('delete observation used as input blocked', $$DELETE 
 SELECT pg_temp.expect_ok('delete track cascades to links', $$DELETE FROM candidate_track WHERE track_id=2$$);
 -- documented gap: minimum cardinalities are NOT enforced by SQL
 SELECT pg_temp.expect_ok('GAP: job with <2 inputs is accepted by SQL (app rule)', $$INSERT INTO comparison_job DEFAULT VALUES$$);
-SELECT pg_temp.expect_ok('GAP: track with 1 detection accepted by SQL (app rule)', $$DO $gap$ DECLARE tid bigint; BEGIN INSERT INTO candidate_track DEFAULT VALUES RETURNING track_id INTO tid; INSERT INTO track_detection(track_id, detection_id) VALUES (tid, 1); END $gap$$$);
+SELECT pg_temp.expect_ok('GAP: track with 1 detection accepted by SQL (app rule)', $q$DO $gap$ DECLARE tid bigint; BEGIN INSERT INTO candidate_track DEFAULT VALUES RETURNING track_id INTO tid; INSERT INTO track_detection(track_id, detection_id) VALUES (tid, 1); END $gap$$q$);
 
 SELECT CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END AS r, name FROM results ORDER BY 1 DESC, 2;
 SELECT count(*) FILTER (WHERE ok) AS passed, count(*) FILTER (WHERE NOT ok) AS failed FROM results;

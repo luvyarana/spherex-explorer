@@ -113,4 +113,4 @@ psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f schema.sql
 psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f test_schema.sql
 ```
 
-The last test currently stops on a quoting error; the fix is the next commit.
+All tests should pass: the last lines print `passed | failed` as `40 | 0`, and `psql` exits with an error if any test fails.
