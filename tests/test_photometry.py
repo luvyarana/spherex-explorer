@@ -55,7 +55,8 @@ def test_uncertainty_includes_aperture_and_sky_terms(science_frame, missing_vari
         assert result.independent_pixel_uncertainty_ujy == pytest.approx(expected, rel=1e-6)
 
 
-def test_ophelia_dr1_fixed_position():
+@pytest.mark.parametrize("correct_epsf", [False, True], ids=["raw", "epsf-corrected"])
+def test_ophelia_dr1_fixed_position(correct_epsf):
     path = os.environ.get("SPHEREX_OPHELIA_DR1_FITS")
     if not path:
         pytest.skip("set SPHEREX_OPHELIA_DR1_FITS to the August 3 D2 image")
@@ -63,7 +64,11 @@ def test_ophelia_dr1_fixed_position():
     assert observation.science_header["OBSID"] == "2025W31_2A_0552_1"
     assert observation.science_header["DETECTOR"] == 2
     result = measure_fits_aperture(
-        path, SkyCoord(38.222978, 12.247950, unit="deg"), radius=2.5, annulus=(5, 9)
+        path,
+        SkyCoord(38.222978, 12.247950, unit="deg"),
+        radius=2.5,
+        annulus=(5, 9),
+        correct_epsf=correct_epsf,
     )
 
     assert result.aperture_pixels == 20
@@ -74,6 +79,13 @@ def test_ophelia_dr1_fixed_position():
     assert result.response_provenance is None
     assert result.flux_ujy == pytest.approx(6168.04, abs=0.05)
     assert result.independent_pixel_uncertainty_ujy == pytest.approx(124.79, abs=0.05)
+    if correct_epsf:
+        assert result.epsf_zone == (11, 12)
+        assert result.epsf_throughput == pytest.approx(0.986247, abs=1e-5)
+        assert result.corrected_flux_ujy == pytest.approx(6254.05, abs=0.1)
+        assert result.corrected_independent_pixel_uncertainty_ujy == pytest.approx(126.53, abs=0.05)
+    else:
+        assert result.corrected_flux_ujy is None
 
 
 def test_fits_aperture_without_spectral_table(science_frame):
