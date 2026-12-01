@@ -1,0 +1,113 @@
+# A15: motion sensitivity validation
+
+**Status: initial controlled-catalog validation; real-image injection and a
+usable real moving-object track remain open.** This report measures recovery
+and rate error across signal-to-noise ratio (SNR), observing baseline and
+end-to-end displacement. The reproducible simulation is
+`scripts/validate_motion_sensitivity.py`; its complete 36-cell output is
+`docs/research/data/task-a15-motion-sensitivity.csv`.
+
+## Method
+
+- Seed: `15015`; 200 injected-track trials per SNR/baseline/displacement cell.
+- Three epochs at 0, half the baseline and the full baseline (2, 24 or 84 h).
+- End-to-end sky displacement: 10, 50, 200 or 1000 arcsec, moving east. The
+  implied rate is displacement divided by baseline.
+- SNR: 6, 10 or 20. The idealized 1-sigma centroid error is
+  `1.2 px × 6.2 arcsec/px / SNR`: 1.24, 0.744 or 0.372 arcsec. Positions are
+  perturbed by independent Gaussian errors with that covariance.
+- Per-epoch detections are independently omitted at the isolated-source
+  recovery rates measured in Task 20: 94.5% at SNR 6 and 100% at SNR 10 and
+  20, using the threshold-5 results. This imports the measured marginal
+  completeness; it does not model image-level noise or correlated misses.
+- Each field also includes four stationary detections at every epoch. An
+  additional 1,000 no-mover control fields are simulated for each SNR and
+  baseline. The default Task 21 rate window (0.5–300 arcsec/hour) is used.
+- A recovered track contains at least two injected detections. Full-epoch
+  recovery requires all three. The rate error is fitted speed minus true
+  speed; the error-scale check divides this radial error by the largest
+  principal-axis rate uncertainty.
+
+This is a controlled catalog-level simulation: positions are perturbed
+detections, not sources injected into the image pixels and passed through the
+full detector and centroid fitter.
+
+## Results
+
+Only cells whose implied rate falls within the default association window are
+included in the supported-cell ranges below. Rates below 0.5 or above 300
+arcsec/hour are outside the tested association configuration.
+
+| SNR | Assumed centroid σ | Per-epoch recovery | Track recovery (≥2 epochs) | Full 3-epoch recovery | P90 absolute speed error | Error-scale scatter |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 1.24″ | 94.5% | 98.5–100% | 62.5–100% | 0.036–1.554″/h | 1.00–1.08 |
+| 10 | 0.744″ | 100% | 100% | 99.5–100% | 0.020–0.918″/h | 0.92–1.09 |
+| 20 | 0.372″ | 100% | 100% | 98–100% | 0.011–0.477″/h | 0.92–1.07 |
+
+The error-scale scatter is the standard deviation of the signed radial speed
+error divided by the fitted rate covariance's largest-axis uncertainty. Rate
+errors decrease with longer baselines and higher SNR. At SNR 6, the short
+2-hour, 10-arcsec case recovered all three epochs in 125/200 trials; missing
+detections and the small displacement make this the weakest tested supported
+case.
+
+| Baseline | Tested supported displacements | Implied rates |
+| ---: | --- | --- |
+| 2 h | 10, 50, 200″ | 5, 25, 100″/h |
+| 24 h | 50, 200, 1000″ | 2.08, 8.33, 41.67″/h |
+| 84 h | 50, 200, 1000″ | 0.595, 2.38, 11.90″/h |
+
+At 2 hours, the 1000-arcsec case implies 500 arcsec/hour and is outside the
+rate window. At 24 and 84 hours, the 10-arcsec cases imply 0.417 and 0.119
+arcsec/hour and are below it. These are configuration exclusions, not
+measured failures of the motion fit.
+
+### Stationary controls
+
+| Baseline | SNR 6 | SNR 10 | SNR 20 |
+| ---: | ---: | ---: | ---: |
+| 2 h | 27/1000 (2.7%) | 30/1000 (3.0%) | 31/1000 (3.1%) |
+| 24 h | 15/1000 (1.5%) | 0/1000 | 1/1000 (0.1%) |
+| 84 h | 0/1000 | 0/1000 | 0/1000 |
+
+These are fields with at least one candidate association made entirely from
+stationary control detections. The four-control scene is deliberately small
+and does not estimate the positive false-discovery rate in a real field. The
+short-baseline result is a caution: noise in stationary positions can create
+candidate pairs, so candidate status must remain review-only until controls
+with realistic source density and real-image injections are assessed.
+
+## Real-data feasibility
+
+The existing prediction-seeded Ophelia diagnostic on two full DR1 D2 images
+did not produce a usable motion fit: both ePSF measurements were rejected for
+Photutils fit flags (1 and 8, with a convergence warning on the latter). No
+real-object rate or completeness is claimed. A clean multi-epoch Ophelia
+measurement or another moving-object field is still needed for a real-track
+check.
+
+## Limits and follow-up
+
+- The centroid-error law is an idealized Gaussian model, not calibrated against
+  Task 19 measurements over SNR, subpixel phase, blends and background.
+- Task 20 recovery fractions are marginal isolated-source rates from four DR1
+  frames; independent random omissions do not reproduce image-level
+  correlations or source crowding.
+- The stationary-control scene has only four sources. Its candidate rate is a
+  diagnostic, not a field false-discovery estimate.
+- Do not use these results to reject tracks or set a final operating limit.
+  Next validation should inject complete moving profiles into real images,
+  pass them through detection, centroiding, association and motion fitting,
+  and test stationary fields with realistic source density.
+
+## Reproduction
+
+From the repository root, run:
+
+```sh
+PYTHONPATH=workers/reduction python scripts/validate_motion_sensitivity.py \
+  docs/research/data/task-a15-motion-sensitivity.csv
+```
+
+The default run uses the seed and trial counts above. Smaller `--trials` and
+`--control-trials` values are available for a quick smoke run.
