@@ -26,7 +26,7 @@ def test_observation_and_comparison_round_trip():
         transaction = db.transaction()
         await transaction.start()
         try:
-            prefix = f"a2-{uuid4().hex}"
+            prefix = f"level2_a2-{uuid4().hex}"
             band = await db.fetchval(
                 """
                 INSERT INTO spectral_band (band_name, wavelength_min_um, wavelength_max_um)

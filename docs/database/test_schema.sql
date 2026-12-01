@@ -14,14 +14,14 @@ END $$ LANGUAGE plpgsql;
 
 INSERT INTO spectral_band(band_name,wavelength_min_um,wavelength_max_um) VALUES ('B1',0.75,1.1),('B2',1.1,1.6);
 INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri)
- VALUES ('A1',1,now(),10,20,'spectral_image','/d/a1.fits'),('A2',1,now(),10.1,20.1,'spectral_image','/d/a1.fits'),('A3',1,now(),10.2,20.2,'spectral_image','/d/a3.fits');
+ VALUES ('level2_A1',1,now(),10,20,'spectral_image','/d/a1.fits'),('level2_A2',1,now(),10.1,20.1,'spectral_image','/d/a1.fits'),('level2_A3',1,now(),10.2,20.2,'spectral_image','/d/a3.fits');
 INSERT INTO comparison_job DEFAULT VALUES;
 INSERT INTO comparison_job DEFAULT VALUES;
 
-SELECT pg_temp.expect_ok('fits_uri duplicates allowed (not unique)', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) VALUES ('A_dup_uri',1,now(),10.3,20.3,'spectral_image','/d/a1.fits')$$);
-SELECT pg_temp.expect_fail('duplicate archive_id rejected', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) VALUES ('A1',1,now(),1,1,'x','y')$$);
-SELECT pg_temp.expect_fail('observation without band rejected', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) VALUES ('A9',NULL,now(),1,1,'x','y')$$);
-SELECT pg_temp.expect_fail('dec out of range rejected', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) VALUES ('A8',1,now(),1,91,'x','y')$$);
+SELECT pg_temp.expect_ok('fits_uri duplicates allowed (not unique)', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) VALUES ('level2_A_dup_uri',1,now(),10.3,20.3,'spectral_image','/d/a1.fits')$$);
+SELECT pg_temp.expect_fail('duplicate archive_id rejected', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) VALUES ('level2_A1',1,now(),1,1,'x','y')$$);
+SELECT pg_temp.expect_fail('observation without band rejected', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) VALUES ('level2_A9',NULL,now(),1,1,'x','y')$$);
+SELECT pg_temp.expect_fail('dec out of range rejected', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) VALUES ('level2_A8',1,now(),1,91,'x','y')$$);
 SELECT pg_temp.expect_fail('band min>=max rejected', $$INSERT INTO spectral_band(band_name,wavelength_min_um,wavelength_max_um) VALUES ('bad',2,1)$$);
 
 -- inputs: same input_order allowed in different jobs, not within one job
