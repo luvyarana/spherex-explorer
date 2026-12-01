@@ -1,12 +1,15 @@
 """Fixed-position aperture photometry on original calibrated science pixels."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
+from astropy.io import fits
+from astropy.wcs import WCS
 
-from spherex_reduction.fits_reader import FitsObservation
+from spherex_reduction.fits_reader import FitsObservation, read_observation
 from spherex_reduction.quality import flag_bits, reject_mask, sky_reject
 from spherex_reduction.wcs import celestial_wcs, local_pixel_solid_angle, sky_to_pixel
 
@@ -22,6 +25,8 @@ class ApertureMeasurement:
     independent_pixel_uncertainty_ujy: float | None
     plane_selector: str = "primary"
     wavelength_um: float | None = None
+    bandwidth_um: float | None = None
+    wavelength_provenance: str | None = None
     response_provenance: str | None = None
 
 
@@ -91,4 +96,40 @@ def measure_aperture(
         n_aperture,
         n_sky,
         uncertainty,
+    )
+
+
+def measure_fits_aperture(
+    path: str | Path,
+    position: SkyCoord,
+    *,
+    radius: float,
+    annulus: tuple[float, float],
+) -> ApertureMeasurement:
+    """Measure a FITS aperture and include local spectral coordinates when present."""
+    observation = read_observation(path)
+    result = measure_aperture(observation, position, radius=radius, annulus=annulus)
+    with fits.open(path, lazy_load_hdus=True) as hdus:
+        if "WCS-WAVE" not in hdus:
+            return result
+        header = observation.science_header.copy()
+        x, y = sky_to_pixel(celestial_wcs(header), position)
+        # SIP belongs to the celestial transform, not the spectral lookup.
+        for key in ("A_ORDER", "B_ORDER", "AP_ORDER", "BP_ORDER"):
+            header.remove(key, ignore_missing=True)
+        spectral_wcs = WCS(header, hdus, key="W")
+        wavelength, bandwidth = spectral_wcs.pixel_to_world_values(x, y)
+        wavelength_um, bandwidth_um = (
+            float((value * u.Unit(unit)).to_value(u.um))
+            for value, unit in zip(
+                (wavelength, bandwidth), spectral_wcs.world_axis_units, strict=True
+            )
+        )
+    if not all(np.isfinite(value) and value > 0 for value in (wavelength_um, bandwidth_um)):
+        return result
+    return replace(
+        result,
+        wavelength_um=wavelength_um,
+        bandwidth_um=bandwidth_um,
+        wavelength_provenance="IMAGE alternate WCS W / WCS-WAVE",
     )

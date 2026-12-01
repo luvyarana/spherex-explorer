@@ -7,7 +7,7 @@ from astropy import units as u
 from astropy.coordinates import SkyCoord
 
 from spherex_reduction.fits_reader import read_observation
-from spherex_reduction.photometry import measure_aperture
+from spherex_reduction.photometry import measure_aperture, measure_fits_aperture
 from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
 
 
@@ -62,11 +62,26 @@ def test_ophelia_dr1_fixed_position():
     observation = read_observation(path)
     assert observation.science_header["OBSID"] == "2025W31_2A_0552_1"
     assert observation.science_header["DETECTOR"] == 2
-    result = measure_aperture(
-        observation, SkyCoord(38.222978, 12.247950, unit="deg"), radius=2.5, annulus=(5, 9)
+    result = measure_fits_aperture(
+        path, SkyCoord(38.222978, 12.247950, unit="deg"), radius=2.5, annulus=(5, 9)
     )
 
     assert result.aperture_pixels == 20
     assert result.sky_pixels == 122
+    assert result.wavelength_um == pytest.approx(1.28217232, abs=1e-7)
+    assert result.bandwidth_um == pytest.approx(0.03077817, abs=1e-7)
+    assert result.wavelength_provenance == "IMAGE alternate WCS W / WCS-WAVE"
+    assert result.response_provenance is None
     assert result.flux_ujy == pytest.approx(6168.04, abs=0.05)
     assert result.independent_pixel_uncertainty_ujy == pytest.approx(124.79, abs=0.05)
+
+
+def test_fits_aperture_without_spectral_table(science_frame):
+    frame = science_frame()
+    header = read_observation(frame.path).science_header
+    position = pixel_to_sky(celestial_wcs(header), 16, 16)
+    result = measure_fits_aperture(frame.path, position, radius=2, annulus=(4, 6))
+
+    assert result.wavelength_um is None
+    assert result.bandwidth_um is None
+    assert result.wavelength_provenance is None
