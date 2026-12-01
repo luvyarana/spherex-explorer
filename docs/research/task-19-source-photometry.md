@@ -57,7 +57,8 @@ background is off by δb, the fitted flux moves by −δb · ΣP / ΣP², where 
 the unit PSF over the fit box. The median of n independent pixels has
 variance (π/2) σ²/n. Adding (ΣP/ΣP²)² · (π/2) σ²_sky / n_sky to the fit
 variance brings the pull width to 1.04 ± 0.03 over 800 sources. The test now
-requires 1.0 ± 0.08.
+uses those 800 sources and requires 1.0 ± 0.08. With only 400 the width
+is known to just ±0.036, and one sample gave 1.085.
 
 This uses a Gaussian model matching the injected sources. On real data the
 ePSF option applies; checking it against A17's ePSF-corrected aperture flux

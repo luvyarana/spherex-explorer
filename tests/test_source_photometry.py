@@ -82,7 +82,7 @@ def run(sources, seed, start_offset=0.3, **kwargs):
 
 def test_bias_at_the_reference_snr_meets_the_limits():
     dx, dy, dflux, pulls_x, pulls_flux, snr = [], [], [], [], [], []
-    for seed in range(4):  # 4 frames x 100 sources
+    for seed in range(8):  # 8 frames x 100 sources: the pull width is known to +-0.03
         sources = grid(FLUX_AT_REFERENCE, seed)
         observation, measured = run(sources, seed)
         assert len(measured) == len(sources)
