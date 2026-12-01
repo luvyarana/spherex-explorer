@@ -1,9 +1,10 @@
 import asyncio
 import hashlib
 import os
+from dataclasses import replace
 from datetime import UTC, datetime
 from io import BytesIO
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import numpy as np
@@ -18,7 +19,7 @@ from spherex_reduction.ingest import persist_archive_product
 def test_downloaded_fits_and_manifest_round_trip(monkeypatch, tmp_path):
     dsn = os.environ.get("SPHEREX_TEST_DATABASE_URL")
     if not dsn:
-        pytest.skip("set SPHEREX_TEST_DATABASE_URL to a disposable PostgreSQL v2 database")
+        pytest.skip("set SPHEREX_TEST_DATABASE_URL to a disposable PostgreSQL v2.2 database")
     import asyncpg
 
     name = f"level2_{uuid4().hex}"
@@ -73,6 +74,25 @@ def test_downloaded_fits_and_manifest_round_trip(monkeypatch, tmp_path):
                 assert row["ra_center_deg"] == pytest.approx(120)
                 assert row["dec_center_deg"] == pytest.approx(30)
                 assert row["band_id"] == band_id
+                footprint = await db.fetchrow(
+                    "SELECT * FROM spatial_footprint WHERE observation_id = $1", observation_id
+                )
+                assert len(footprint["vertex_ra_deg"]) == 4 * footprint["samples_per_edge"]
+                assert len(footprint["vertex_dec_deg"]) == len(footprint["vertex_ra_deg"])
+                assert footprint["cap_radius_deg"] > 0
+
+                failing_manifest = replace(manifest, archive_id=f"{name}_rollback")
+                with monkeypatch.context() as patch:
+                    patch.setattr(
+                        "spherex_reduction.ingest.save_footprint",
+                        AsyncMock(side_effect=RuntimeError("footprint write failed")),
+                    )
+                    with pytest.raises(RuntimeError, match="footprint write failed"):
+                        await persist_archive_product(db, failing_manifest, band_id=band_id)
+                assert not await db.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM observation WHERE archive_id = $1)",
+                    failing_manifest.archive_id,
+                )
             finally:
                 await transaction.rollback()
         finally:
