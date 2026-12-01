@@ -1,8 +1,10 @@
+import os
 from dataclasses import replace
 
 import numpy as np
 import pytest
 from astropy import units as u
+from astropy.coordinates import SkyCoord
 
 from spherex_reduction.fits_reader import read_observation
 from spherex_reduction.photometry import measure_aperture
@@ -51,3 +53,20 @@ def test_uncertainty_includes_aperture_and_sky_terms(science_frame, missing_vari
         scale = (1 * u.MJy / u.sr * area).to_value(u.uJy)
         expected = scale * np.sqrt(0.25 * (n + n**2 / m))
         assert result.independent_pixel_uncertainty_ujy == pytest.approx(expected, rel=1e-6)
+
+
+def test_ophelia_dr1_fixed_position():
+    path = os.environ.get("SPHEREX_OPHELIA_DR1_FITS")
+    if not path:
+        pytest.skip("set SPHEREX_OPHELIA_DR1_FITS to the August 3 D2 image")
+    observation = read_observation(path)
+    assert observation.science_header["OBSID"] == "2025W31_2A_0552_1"
+    assert observation.science_header["DETECTOR"] == 2
+    result = measure_aperture(
+        observation, SkyCoord(38.222978, 12.247950, unit="deg"), radius=2.5, annulus=(5, 9)
+    )
+
+    assert result.aperture_pixels == 20
+    assert result.sky_pixels == 122
+    assert result.flux_ujy == pytest.approx(6168.04, abs=0.05)
+    assert result.independent_pixel_uncertainty_ujy == pytest.approx(124.79, abs=0.05)
