@@ -8,6 +8,7 @@ centroid errors to isolate the motion/association response.
 from __future__ import annotations
 
 import csv
+import sys
 from pathlib import Path
 
 import astropy.units as u
@@ -24,6 +25,7 @@ TRIALS = 200
 CONTROL_TRIALS = 1000
 PIXEL_SCALE_ARCSEC = 6.2
 PSF_SIGMA_PIX = 1.2
+STATIONARY_SOURCE_ANGLES = (0, 90, 180, 270)
 SNR_LEVELS = (6, 10, 20)
 BASELINES_HOURS = (2, 24, 84)
 DISPLACEMENTS_ARCSEC = (10, 50, 200, 1000)
@@ -80,8 +82,10 @@ def _detection(epoch: int, source: str, position: SkyCoord, hours: float, sigma:
     )
 
 
-def _scene(rng, snr: int, baseline: float, displacement: float, *, include_target: bool):
-    hours = np.array([0.0, 0.5 * baseline, baseline])
+def _scene(
+    rng, snr: int, baseline: float, displacement: float, *, include_target: bool, epochs: int = 3
+):
+    hours = np.linspace(0.0, baseline, epochs)
     speed = displacement / baseline
     sigma = PSF_SIGMA_PIX * PIXEL_SCALE_ARCSEC / snr
     detections = []
@@ -99,7 +103,7 @@ def _scene(rng, snr: int, baseline: float, displacement: float, *, include_targe
             target_keys.add(detection.key)
 
         # Four stationary controls, well away from the simulated path.
-        for star, pa in enumerate((0, 90, 180, 270)):
+        for star, pa in enumerate(STATIONARY_SOURCE_ANGLES):
             truth = CENTRE.directional_offset_by((pa + 45) * u.deg, (5000 + 100 * star) * u.arcsec)
             measured = truth.spherical_offsets_by(
                 rng.normal(0, sigma) * u.arcsec,
@@ -211,12 +215,58 @@ def run(output: Path, *, trials: int = TRIALS, control_trials: int = CONTROL_TRI
         writer.writerows(rows)
 
 
+def run_stationary_cadence(control_trials: int = CONTROL_TRIALS) -> None:
+    """Compare stationary controls at fixed two-hour span and varying cadence."""
+    if control_trials < 1:
+        raise ValueError("Control trial count must be positive.")
+    rng = np.random.default_rng(SEED)
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(
+        ("snr", "epochs", "fields", "false_fields", "stationary_sources", "sources_in_false_tracks")
+    )
+    source_count = len(STATIONARY_SOURCE_ANGLES)
+    for snr in SNR_LEVELS:
+        for epochs in (2, 3, 4):
+            false_fields = 0
+            false_sources = 0
+            for _ in range(control_trials):
+                detections, _, _ = _scene(rng, snr, 2.0, 0.0, include_target=False, epochs=epochs)
+                # Each epoch emits the same four controls in source order.
+                labels = {d.key: i % source_count for i, d in enumerate(detections)}
+                tracks = associate(detections, RATE_WINDOW).tracks
+                false_fields += bool(tracks)
+                false_sources += len({labels[key] for track in tracks for key in track.keys})
+            writer.writerow(
+                (
+                    snr,
+                    epochs,
+                    control_trials,
+                    false_fields,
+                    source_count * control_trials,
+                    false_sources,
+                )
+            )
+            sys.stdout.flush()
+
+
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--trials", type=int, default=TRIALS)
     parser.add_argument("--control-trials", type=int, default=CONTROL_TRIALS)
+    parser.add_argument(
+        "--stationary-cadence",
+        action="store_true",
+        help="Print the two-hour control CSV to stdout.",
+    )
     args = parser.parse_args()
-    run(args.output, trials=args.trials, control_trials=args.control_trials)
+    if args.stationary_cadence:
+        if args.output is not None:
+            parser.error("--stationary-cadence writes to stdout; omit the output path.")
+        run_stationary_cadence(args.control_trials)
+    else:
+        if args.output is None:
+            parser.error("the catalog simulation requires an output path.")
+        run(args.output, trials=args.trials, control_trials=args.control_trials)
