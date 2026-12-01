@@ -15,10 +15,12 @@ from astropy.io.fits.verify import VerifyWarning
 from spherex_reduction.quality import (
     DEFAULT_REJECT,
     INFORMATIONAL,
+    SKY_INFORMATIONAL,
     bit_counts,
     flag_bits,
     noise_arrays,
     reject_mask,
+    sky_reject,
 )
 
 # The bit map in SPHEREx Level 2 FLAGS headers (l2b-v20 and DR1 l2b-v27).
@@ -142,6 +144,29 @@ def test_shape_mismatch_raises():
         noise_arrays(np.ones((2, 2)), np.ones((2, 3)), np.zeros((2, 2), np.int32), BITS)
 
 
+def test_sky_policy_rejects_source_but_keeps_other_informational_bits():
+    assert SKY_INFORMATIONAL == INFORMATIONAL - {"MP_SOURCE"}
+    reject = sky_reject(BITS)
+    assert "MP_SOURCE" in reject and "MP_TRANSIENT" in reject
+    assert not reject & {"MP_FULLSAMPLE", "MP_DICHROIC"}
+    flags = np.array(
+        [0, 1 << BITS["MP_SOURCE"], 1 << BITS["MP_FULLSAMPLE"], 1 << BITS["MP_DICHROIC"], 1 << 3],
+        dtype=np.int32,
+    )
+    # source measurement (default) keeps SOURCE; sky estimation rejects it
+    assert reject_mask(flags, BITS).tolist() == [False, False, False, False, True]
+    assert reject_mask(flags, BITS, sky_reject(BITS)).tolist() == [False, True, False, False, True]
+
+
+def test_sky_policy_on_a_dr1_style_header():
+    header = fits.Header()
+    for bit, name in [(0, "TRANSIENT"), (7, "DICHROIC"), (21, "SOURCE"), (26, "BLOOM")]:
+        header[f"MSKN{bit:04d}"] = name
+        header[f"MSKM{bit:04d}"] = 1 << bit
+    bits = flag_bits(header)
+    assert sky_reject(bits) == {"MP_TRANSIENT", "MP_SOURCE", "MP_BLOOM"}
+
+
 SAMPLE = os.environ.get("SPHEREX_SAMPLE_FITS")
 
 
@@ -157,6 +182,12 @@ def test_real_spherex_image():
     assert 0.9 < n.valid.mean() < 1.0  # most pixels usable, some rejected
     assert np.all(n.weight[~n.valid] == 0) and np.all(n.weight[n.valid] > 0)
     assert np.all(np.isnan(n.sigma[~n.valid])) and np.all(np.isfinite(n.sigma[n.valid]))
+    with fits.open(SAMPLE) as hdul:
+        sky = noise_arrays(
+            hdul["IMAGE"].data, hdul["VARIANCE"].data, hdul["FLAGS"].data, bits, sky_reject(bits)
+        )
+    assert not np.any(sky.valid & ~n.valid)  # the sky mask is stricter, never looser
+    assert sky.valid.mean() < n.valid.mean()  # MP_SOURCE pixels are removed
 
 
 def test_dr1_mask_cards_preserve_source_and_reject_artifacts():
