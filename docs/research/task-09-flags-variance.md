@@ -54,11 +54,12 @@ exposure and the signal is fitted to the ramp of samples.
   19.8% of pixels; rejecting it would remove every star, including targets.
 - **Any set bit the header does not document is rejected.** None occur in
   these files.
-- **`MP_TRANSIENT` is the open decision.** A transient (for example a cosmic
-  ray) seen during the ramp may already be handled by the ramp fit. Rejecting
-  it is the conservative default; 4,779 (1D2) and 3,657 (2D2) pixels, about
-  0.1%, are rejected by this bit alone. The policy is a parameter, so changing
-  it does not change the code.
+- **`MP_TRANSIENT` stays rejected for V1 (agreed with Sainy, 1 December).**
+  A transient (for example a cosmic ray) seen during the ramp may already be
+  handled by the ramp fit, but rejecting it is the safer choice. 4,779 (1D2)
+  and 3,657 (2D2) pixels, about 0.1%, are rejected by this bit alone; on
+  Sainy's DR1 Ophelia file, allowing it recovered no extra usable pixels. The
+  policy is a parameter, so changing it later does not change the code.
 
 ## Result
 
@@ -73,6 +74,20 @@ exposure and the signal is fitted to the ramp of samples.
 Every pixel with a missing value is already flagged in these files. The code
 still checks values directly, so a missing value cannot slip through if a
 future product flags it differently.
+
+## Agreed use of the kept bits
+
+Agreed with Sainy on 1 December for V1:
+
+| Bit | Source measurement (tasks 19, A17) | Sky or background estimation (task 10) |
+| --- | --- | --- |
+| `MP_SOURCE` | Keep: the pixel is on the source being measured | Exclude: a star would bias the sky level |
+| `MP_DICHROIC` | Keep, and carry it as a calibration warning | Keep, with the same warning |
+| `MP_FULLSAMPLE` | Keep | Keep |
+
+`noise_arrays` decides only whether a pixel is usable at all. Excluding
+`MP_SOURCE` from sky estimation is a second mask that the background step
+builds from `reject_mask` with `MP_SOURCE` added to the reject set.
 
 ## Invalid samples never become zero noise
 
@@ -95,10 +110,18 @@ depend on how the file is read. Task 8's reader needs to supply `IMAGE`,
 `MP_*` keywords). The l2b-v20 `PSF` cube and DR1 `EPSF` table difference
 found in Task 4 does not affect these three extensions.
 
+## DR1 flag headers
+
+DR1 (l2b-v27) FLAGS headers document the bits with `MSKN`/`MSKM` cards
+rather than the `MP_*` keywords of l2b-v20. `flag_bits` reads only `MP_*`, so
+on a DR1 file `reject_mask` raises `KeyError` for the missing names instead of
+silently masking nothing. Sainy has a local fix (`a46a9b6`) that reads both
+formats and exposes the FLAGS header from the task 8 reader. With it, her
+August 3 Ophelia DR1 file has 96.57% valid pixels, and all 128 non-finite
+pixels are flagged.
+
 ## Open points
 
-- Agree the default policy with Sainy, in particular `MP_TRANSIENT`.
+- Review and merge Sainy's DR1 flag-header fix (`a46a9b6`).
 - Check the SPHEREx Explanatory Supplement's flag descriptions for any bit
   whose header text is ambiguous.
-- Repeat the counts on a DR1 (l2b-v27) file; the bit map is expected to be the
-  same.
