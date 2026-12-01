@@ -93,3 +93,38 @@ def test_gaussian_limit_coverage_under_independent_noise(measurement, true_flux)
         assert coverage == 1
     else:
         assert coverage == pytest.approx(limits[0].confidence, abs=0.01)
+
+
+def test_track_prediction_uses_midpoint_and_preserves_measurement_options(tmp_path, monkeypatch):
+    import numpy as np
+    from astropy.coordinates import SkyCoord
+    from astropy.io import fits
+
+    from spherex_reduction import forced_photometry as module
+
+    path = tmp_path / "epoch.fits"
+    image = fits.ImageHDU(np.zeros((5, 5)), name="IMAGE")
+    image.header["DATE-AVG"] = "2025-08-03T06:28:00.796"
+    image.header["TIMESYS"] = "UTC"
+    fits.HDUList([fits.PrimaryHDU(), image]).writeto(path)
+    position = SkyCoord(38, 12, unit="deg")
+    calls = []
+    sentinel = object()
+
+    def predict(time):
+        assert time.utc.isot == "2025-08-03T06:28:00.796"
+        return position
+
+    def measure(path_arg, position_arg, **kwargs):
+        calls.append((path_arg, position_arg, kwargs))
+        return sentinel
+
+    monkeypatch.setattr(module, "measure_fixed_position", measure)
+    result = module.measure_track_position(
+        path, predict, radius=2.5, annulus=(5, 9), limit_sigma=3, correct_epsf=True
+    )
+    assert result.measurement is sentinel
+    assert result.position is position
+    assert calls[0][2] == dict(radius=2.5, annulus=(5, 9), limit_sigma=3, correct_epsf=True)
+    with pytest.raises(ValueError, match="scalar SkyCoord"):
+        module.measure_track_position(path, lambda time: None, radius=2.5, annulus=(5, 9))

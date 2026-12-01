@@ -22,6 +22,14 @@ still carry a finite flux and the limit is absent.
 A project-wide rule for when to report limits and which multiplier to use
 is still open. Track-following measurements require validated track positions.
 
+`measure_track_position(path, position_at, ...)` evaluates a caller-supplied
+trajectory at the IMAGE header's UTC exposure midpoint and reuses
+`measure_fixed_position`. It returns the evaluated time and sky position
+alongside the signed aperture measurement and optional limit. The prediction
+must be one finite scalar `SkyCoord`. The caller validates the trajectory's
+time range; this helper does not fit a trajectory or correct for trailing.
+Typed aperture failures propagate for the storage layer to map to gaps.
+
 ## DR1 blank-sky check
 
 The repository's `scripts/check_blank_sky.py` accepts the full Level 2 FITS
