@@ -1,0 +1,26 @@
+# A22 constant-flux test
+
+The statistic fits an inverse-variance-weighted constant to signed flux
+measurements within one validated passband. It reports chi-square with
+`n - 1` degrees of freedom and the upper-tail p-value under independent,
+calibrated Gaussian errors. By default fewer than three usable epochs
+yield no statistic. The p-value describes evidence against constant flux
+under those assumptions.
+
+Keep upper-limit points, masked and uncovered epochs, and measurements
+without usable uncertainties out of this baseline test. Passband
+compatibility is established upstream. The calculation assumes independent
+epoch errors and does not model shared calibration errors.
+
+## Seeded verification
+
+Each simulated source has six independent epochs with uncertainties of
+0.5, 1.0, 1.5, 2.0, 0.7, and 1.2 µJy.
+
+| Simulation | Trials with p < 0.05 | Fraction |
+| --- | ---: | ---: |
+| Constant at 10 µJy | 86 / 2,000 | 4.30% |
+| Alternating between 8 and 12 µJy | 489 / 500 | 97.80% |
+
+The 0.05 threshold is a fixture check. A reporting threshold and validation
+on real comparable epochs are still open.

@@ -78,7 +78,7 @@ The precise algorithms and processing steps will be finalized as the data and im
 | Photutils | — | Astronomical source detection and aperture photometry | Locked dependency |
 | OpenCV | — | Image processing and object grouping | Planned |
 | Matplotlib | — | Scientific visualisation and figure generation | Planned |
-| Reproject | — | WCS-based image alignment across observation epochs *(conditional — applied only when scientifically appropriate)* | Locked dependency |
+| Reproject | — | WCS-based image alignment across observation epochs *(conditional — applied only when scientifically appropriate)* | Not installed: Task 13 resamples with its own bilinear code. Add with `uv add reproject` if a later task needs it |
 
 ### Backend
 
@@ -131,7 +131,7 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 ### Why This Stack?
 
-Python 3.12 with Astropy, NumPy, SciPy, Photutils, and OpenCV provides a production-grade classical scientific processing foundation. FastAPI offers a modern, high-performance Python API layer. React.js with Vite gives a responsive, component-driven web interface without the overhead of TypeScript or a heavier framework. PostgreSQL with SQLAlchemy and Alembic provides structured, queryable storage for scientific results. Reproject is included conditionally; it will only be applied when image reprojection is scientifically validated for the selected observations.
+Python 3.12 with Astropy, NumPy, SciPy, Photutils, and OpenCV provides a production-grade classical scientific processing foundation. FastAPI offers a modern, high-performance Python API layer. React.js with Vite gives a responsive, component-driven web interface without the overhead of TypeScript or a heavier framework. PostgreSQL with SQLAlchemy and Alembic provides structured, queryable storage for scientific results. Reproject is not installed: Task 13 alignment resamples with its own bilinear code, and Reproject can be added if a later task needs it.
 
 ---
 

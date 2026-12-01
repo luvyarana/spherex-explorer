@@ -8,11 +8,16 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
-from astropy.wcs import WCS
 
 from spherex_reduction.fits_reader import FitsObservation, read_observation
 from spherex_reduction.quality import flag_bits, reject_mask, sky_reject
-from spherex_reduction.wcs import celestial_wcs, local_pixel_solid_angle, sky_to_pixel
+from spherex_reduction.wcs import (
+    celestial_wcs,
+    local_pixel_solid_angle,
+    sky_to_pixel,
+    spectral_wcs,
+    wavelength_at,
+)
 
 
 class ApertureReason(StrEnum):
@@ -191,23 +196,14 @@ def measure_fits_aperture(
             annulus=annulus,
             epsf=hdus["EPSF"] if correct_epsf else None,
         )
-        if "WCS-WAVE" not in hdus:
+        wave_wcs = spectral_wcs(hdus, observation.science_header)
+        if wave_wcs is None:
             return result
-        header = observation.science_header.copy()
-        x, y = sky_to_pixel(celestial_wcs(header), position)
-        # SIP belongs to the celestial transform, not the spectral lookup.
-        for key in ("A_ORDER", "B_ORDER", "AP_ORDER", "BP_ORDER"):
-            header.remove(key, ignore_missing=True)
-        spectral_wcs = WCS(header, hdus, key="W")
-        wavelength, bandwidth = spectral_wcs.pixel_to_world_values(x, y)
-        wavelength_um, bandwidth_um = (
-            float((value * u.Unit(unit)).to_value(u.um))
-            for value, unit in zip(
-                (wavelength, bandwidth), spectral_wcs.world_axis_units, strict=True
-            )
-        )
-    if not all(np.isfinite(value) and value > 0 for value in (wavelength_um, bandwidth_um)):
+        x, y = sky_to_pixel(celestial_wcs(observation.science_header), position)
+        local = wavelength_at(wave_wcs, float(x), float(y))
+    if local is None:
         return result
+    wavelength_um, bandwidth_um = local
     return replace(
         result,
         wavelength_um=wavelength_um,

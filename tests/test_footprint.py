@@ -388,6 +388,9 @@ def test_index_fits_reads_the_header_of_a_file(tmp_path):
     fits.HDUList([fits.PrimaryHDU(), image]).writeto(path)
     record = index_fits(path)
     assert record.archive_id == NAME
+    renamed = tmp_path / "obs1.fits"
+    path.rename(renamed)
+    assert index_fits(renamed, archive_id=NAME).archive_id == NAME  # a renamed download
     assert record.footprint.area_deg2 == pytest.approx(64 * 64 * SCALE**2, rel=1e-5)
 
 

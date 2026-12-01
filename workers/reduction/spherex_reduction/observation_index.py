@@ -86,10 +86,16 @@ def record_from_header(
     )
 
 
-def index_fits(path: str | Path, samples_per_edge: int = SAMPLES_PER_EDGE) -> ObservationRecord:
-    """Read only the IMAGE header of a local product and build its record."""
+def index_fits(
+    path: str | Path, samples_per_edge: int = SAMPLES_PER_EDGE, *, archive_id: str | None = None
+) -> ObservationRecord:
+    """Read only the IMAGE header of a local product and build its record.
+
+    Pass the stored ``archive_id`` when the local file was renamed; it
+    defaults to the file name.
+    """
     path = Path(path)
-    name = path.name.removesuffix(".fits")
+    name = archive_id or path.name.removesuffix(".fits")
     with fits.open(path, memmap=True, lazy_load_hdus=True) as hdus:
         header = hdus["IMAGE"].header.copy()
     return record_from_header(name, header, samples_per_edge)
