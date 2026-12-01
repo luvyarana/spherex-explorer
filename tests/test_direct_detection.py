@@ -20,6 +20,9 @@ def test_direct_detection_groups_positive_pixels_and_excludes_masked_peaks(scien
     first, second = detect_sources(processed, threshold=5)
     assert (first.peak_x, first.peak_y, first.peak_snr, first.pixel_count) == (16, 16, 8, 3)
     assert (second.peak_x, second.peak_y, second.pixel_count) == (24, 23, 1)
+    assert first.touches_unusable_pixel
+    assert not first.touches_edge
+    assert not second.touches_unusable_pixel
     assert detect_sources(processed, threshold=5, min_pixels=2) == (first,)
 
 
@@ -35,4 +38,5 @@ def test_edge_flag_checks_the_entire_group_not_only_the_peak(science_frame):
     )
     assert (edge.peak_x, edge.peak_y) == (10, 1)
     assert edge.touches_edge
+    assert not edge.touches_unusable_pixel
     assert not interior.touches_edge

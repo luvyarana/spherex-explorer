@@ -15,6 +15,7 @@ class DirectDetection:
     peak_snr: float
     pixel_count: int
     touches_edge: bool = False
+    touches_unusable_pixel: bool = False
 
 
 def detect_sources(
@@ -32,7 +33,9 @@ def detect_sources(
     snr = np.full(image.science.shape, -np.inf)
     np.divide(image.science, image.noise.sigma, out=snr, where=valid)
 
-    labels, _ = ndimage.label(valid & (snr >= threshold), structure=np.ones((3, 3)))
+    neighborhood = np.ones((3, 3), dtype=bool)
+    labels, _ = ndimage.label(valid & (snr >= threshold), structure=neighborhood)
+    near_unusable = ndimage.binary_dilation(~valid, structure=neighborhood)
     height, width = valid.shape
     detections = []
     for label, region in enumerate(ndimage.find_objects(labels), start=1):
@@ -51,6 +54,7 @@ def detect_sources(
                 touches_edge=bool(
                     np.any((x == 0) | (x == width - 1) | (y == 0) | (y == height - 1))
                 ),
+                touches_unusable_pixel=bool(np.any(near_unusable[y, x])),
             )
         )
     return tuple(detections)
