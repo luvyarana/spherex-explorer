@@ -155,6 +155,20 @@ SELECT pg_temp.expect_fail('deleting a detection used by a measurement blocked (
 SELECT pg_temp.expect_ok('deleting that job cascades through residuals, links, detections and measurements', $$DELETE FROM comparison_job WHERE job_id=pg_temp.v('j3')$$);
 SELECT pg_temp.expect_ok('nothing of the deleted job remains', $q$DO $x$ BEGIN IF EXISTS (SELECT 1 FROM comparison_input WHERE job_id=(SELECT j3 FROM ids)) OR EXISTS (SELECT 1 FROM difference_residual WHERE artifact_id=(SELECT diff FROM art)) THEN RAISE EXCEPTION 'leftovers'; END IF; END $x$$q$);
 
+
+-- 13. artifact rules found in review (PR #2)
+INSERT INTO comparison_job(parameters) VALUES ('{"v2":4}');
+INSERT INTO processing_artifact(job_id,artifact_type,storage_uri)
+  SELECT job_id,'difference_fits','/o/v2j4diff.fits' FROM comparison_job WHERE parameters='{"v2":4}';
+INSERT INTO processing_artifact(job_id,artifact_type,storage_uri)
+  SELECT job_id,'diagnostic_image','/o/v2j4diag.png' FROM comparison_job WHERE parameters='{"v2":4}';
+INSERT INTO difference_residual(artifact_id,x_pixel,y_pixel,peak_z,npix)
+  SELECT artifact_id,4,4,6,5 FROM processing_artifact WHERE storage_uri='/o/v2j4diff.fits';
+SELECT pg_temp.expect_fail('artifact carrying residuals cannot be retyped to a non-difference type', $$UPDATE processing_artifact SET artifact_type='run_manifest' WHERE storage_uri='/o/v2j4diff.fits'$$);
+SELECT pg_temp.expect_ok('artifact carrying residuals may become significance_fits', $$UPDATE processing_artifact SET artifact_type='significance_fits' WHERE storage_uri='/o/v2j4diff.fits'$$);
+SELECT pg_temp.expect_ok('artifact without residuals can be retyped freely', $$UPDATE processing_artifact SET artifact_type='other' WHERE storage_uri='/o/v2j4diag.png'$$);
+SELECT pg_temp.expect_fail('job-level artifact on a non-primary plane rejected', $$INSERT INTO processing_artifact(job_id,plane_selector,artifact_type,storage_uri) SELECT job_id,'IMAGE[2]','difference_fits','/o/v2j4p2.fits' FROM comparison_job WHERE parameters='{"v2":4}'$$);
+
 SELECT CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END AS r, name FROM results ORDER BY 1 DESC, 2;
 SELECT count(*) FILTER (WHERE ok) AS passed, count(*) FILTER (WHERE NOT ok) AS failed FROM results;
 

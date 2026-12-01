@@ -1,18 +1,25 @@
 -- =====================================================================
 -- SPHEREx Explorer — roll back schema v2 to schema v1 (schema.sql).
 -- Reverses schema_v2_additions.sql in one transaction.
--- SAFETY: the rollback REFUSES to run (and changes nothing) if any data
--- exists that v1 cannot hold, instead of silently deleting it:
+-- SAFETY: the rollback REFUSES to run, and changes nothing, if any data
+-- exists that v1 cannot hold. It never silently deletes data. It refuses
+-- when there are:
 --   * rows in candidate_review, source, source_measurement,
 --     difference_residual or residual_detection;
---   * a plane_selector other than 'primary';
---   * an artifact type that v1 does not allow;
---   * a job that is 'retrying' (in-flight work).
--- Data it CAN keep is converted: 'queued' -> 'pending'; 'rejected' ->
--- 'failed' with its reason code copied into error_message; the reason
--- code of a 'failed' job is copied into error_message when that is empty.
--- Values in the dropped v2 columns (checksums, leases, sky positions,
--- motion uncertainties, ...) are discarded; export them first if needed.
+--   * populated v2 job fields: a job type other than 'comparison', an
+--     attempt count, an execution signature, a lease (work in flight),
+--     or a job in the 'retrying' state;
+--   * populated v2 columns elsewhere: observation release, checksum,
+--     retrieval time or native time; detection sky position or its
+--     uncertainty; track motion uncertainty, fit quality or flags;
+--     artifact checksum;
+--   * a plane selector other than 'primary' on any input, detection or
+--     artifact;
+--   * an artifact type that v1 does not allow.
+-- Data it CAN keep is converted, not lost: 'queued' -> 'pending';
+-- 'rejected' -> 'failed'; a reason code is kept in error_message (as
+-- "REASON: text" when the job also has error text).
+-- To roll back anyway, export and clear the reported data first.
 -- =====================================================================
 
 BEGIN;
@@ -21,18 +28,45 @@ DO $$
 DECLARE
     problems text := '';
 BEGIN
-    IF EXISTS (SELECT 1 FROM candidate_review)   THEN problems := problems || ' candidate_review has rows;'; END IF;
-    IF EXISTS (SELECT 1 FROM source)             THEN problems := problems || ' source has rows;'; END IF;
-    IF EXISTS (SELECT 1 FROM source_measurement) THEN problems := problems || ' source_measurement has rows;'; END IF;
+    -- v2-only tables
+    IF EXISTS (SELECT 1 FROM candidate_review)    THEN problems := problems || ' candidate_review has rows;'; END IF;
+    IF EXISTS (SELECT 1 FROM source)              THEN problems := problems || ' source has rows;'; END IF;
+    IF EXISTS (SELECT 1 FROM source_measurement)  THEN problems := problems || ' source_measurement has rows;'; END IF;
     IF EXISTS (SELECT 1 FROM difference_residual) THEN problems := problems || ' difference_residual has rows;'; END IF;
-    IF EXISTS (SELECT 1 FROM residual_detection) THEN problems := problems || ' residual_detection has rows;'; END IF;
+    IF EXISTS (SELECT 1 FROM residual_detection)  THEN problems := problems || ' residual_detection has rows;'; END IF;
+    -- v2 job fields
+    IF EXISTS (SELECT 1 FROM comparison_job WHERE job_type <> 'comparison')
+        THEN problems := problems || ' jobs with a v2 job type;'; END IF;
+    IF EXISTS (SELECT 1 FROM comparison_job WHERE attempt_count <> 0)
+        THEN problems := problems || ' jobs with an attempt count;'; END IF;
+    IF EXISTS (SELECT 1 FROM comparison_job WHERE execution_signature IS NOT NULL)
+        THEN problems := problems || ' jobs with an execution signature;'; END IF;
+    IF EXISTS (SELECT 1 FROM comparison_job WHERE lease_token IS NOT NULL)
+        THEN problems := problems || ' jobs holding a lease (work in flight);'; END IF;
+    IF EXISTS (SELECT 1 FROM comparison_job WHERE status = 'retrying')
+        THEN problems := problems || ' jobs in retrying state;'; END IF;
+    -- v2 columns on v1 tables
+    IF EXISTS (SELECT 1 FROM observation WHERE data_release IS NOT NULL OR sha256 IS NOT NULL
+               OR retrieved_at IS NOT NULL OR native_time IS NOT NULL)
+        THEN problems := problems || ' observations with release, checksum, retrieval or native time;'; END IF;
+    IF EXISTS (SELECT 1 FROM detection WHERE ra_deg IS NOT NULL OR sigma_ra_arcsec IS NOT NULL
+               OR ra_dec_corr IS NOT NULL)
+        THEN problems := problems || ' detections with a sky position or its uncertainty;'; END IF;
+    IF EXISTS (SELECT 1 FROM candidate_track WHERE motion_sigma_ra IS NOT NULL
+               OR fit_reduced_chi2 IS NOT NULL OR quality_flags <> 0)
+        THEN problems := problems || ' tracks with motion uncertainty, fit quality or flags;'; END IF;
+    IF EXISTS (SELECT 1 FROM processing_artifact WHERE sha256 IS NOT NULL)
+        THEN problems := problems || ' artifacts with a checksum;'; END IF;
+    -- plane selectors and artifact types
     IF EXISTS (SELECT 1 FROM comparison_input WHERE plane_selector <> 'primary')
         THEN problems := problems || ' non-primary plane selectors in comparison_input;'; END IF;
+    IF EXISTS (SELECT 1 FROM detection WHERE plane_selector <> 'primary')
+        THEN problems := problems || ' non-primary plane selectors in detection;'; END IF;
+    IF EXISTS (SELECT 1 FROM processing_artifact WHERE plane_selector <> 'primary')
+        THEN problems := problems || ' non-primary plane selectors in processing_artifact;'; END IF;
     IF EXISTS (SELECT 1 FROM processing_artifact WHERE artifact_type NOT IN
                ('reprojected_fits', 'difference_fits', 'difference_preview', 'diagnostic_image', 'other'))
         THEN problems := problems || ' artifact types unknown to v1;'; END IF;
-    IF EXISTS (SELECT 1 FROM comparison_job WHERE status = 'retrying')
-        THEN problems := problems || ' jobs in retrying state;'; END IF;
     IF problems <> '' THEN
         RAISE EXCEPTION 'schema v2 rollback refused:%', problems;
     END IF;
@@ -46,6 +80,8 @@ DROP FUNCTION difference_residual_artifact_type();
 DROP TABLE source;
 DROP TABLE candidate_review;
 DROP FUNCTION candidate_review_append_only();
+DROP TRIGGER tr_processing_artifact_residual_type ON processing_artifact;
+DROP FUNCTION processing_artifact_residual_type();
 
 -- candidate_track
 ALTER TABLE candidate_track
@@ -113,8 +149,11 @@ ALTER TABLE comparison_job
     DROP CONSTRAINT ck_job_lease_only_running;
 UPDATE comparison_job SET status = 'pending' WHERE status = 'queued';
 UPDATE comparison_job SET status = 'failed' WHERE status = 'rejected';
-UPDATE comparison_job SET error_message = reason_code
-    WHERE status = 'failed' AND error_message IS NULL AND reason_code IS NOT NULL;
+-- keep the reason code in error_message, combined with any error text
+UPDATE comparison_job
+    SET error_message = CASE WHEN error_message IS NULL THEN reason_code
+                             ELSE reason_code || ': ' || error_message END
+    WHERE status = 'failed' AND reason_code IS NOT NULL;
 ALTER TABLE comparison_job
     ALTER COLUMN status SET DEFAULT 'pending',
     DROP COLUMN job_type,

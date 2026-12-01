@@ -1,8 +1,8 @@
 -- =====================================================================
 -- SPHEREx Explorer — schema v2 additions (PostgreSQL 13+, NO extensions)
 -- Upgrade migration applied ON TOP of schema.sql (v1, nine entities).
--- Undo with schema_v2_rollback.sql. Tests: test_schema_v2.sql and
--- test_schema_v2_rollback.sql.
+-- Undo with schema_v2_rollback.sql. Tests: test_schema_v2_upgrade.sql,
+-- test_schema_v2.sql and test_schema_v2_rollback.sql.
 -- Purpose: hold what the Final Classical V1 Tracker and Implementation
 -- Plan v1.3 (section 1.2) require that the nine-entity schema cannot
 -- store. The nine v1 tables are kept. Changes are new tables, new
@@ -11,7 +11,8 @@
 -- job can use two planes of the same FITS product.
 -- Behaviour changes: job states follow the tracker
 -- (queued/running/retrying/succeeded/rejected/failed); 'pending' rows
--- are migrated to 'queued'.
+-- are migrated to 'queued', and v1 failed jobs with no error text get the
+-- reason code LEGACY_V1_FAILED_NO_DETAIL.
 -- =====================================================================
 
 BEGIN;
@@ -28,6 +29,8 @@ ALTER TABLE comparison_job
     DROP CONSTRAINT ck_job_error_only_if_failed;
 
 UPDATE comparison_job SET status = 'queued' WHERE status = 'pending';
+-- v1 allowed a failed job with no error text; v2 requires a reason, so give
+-- those legacy rows a stable reason code before the check is added.
 
 ALTER TABLE comparison_job
     ALTER COLUMN status SET DEFAULT 'queued',
@@ -46,9 +49,6 @@ ALTER TABLE comparison_job
         CHECK (error_message IS NULL OR status IN ('retrying', 'rejected', 'failed')),
     ADD CONSTRAINT ck_job_reason_only_if_unsuccessful
         CHECK (reason_code IS NULL OR status IN ('retrying', 'rejected', 'failed')),
-    ADD CONSTRAINT ck_job_reason_required
-        CHECK (status NOT IN ('rejected', 'failed') OR reason_code IS NOT NULL
-               OR error_message IS NOT NULL),
     ADD CONSTRAINT ck_job_reason_nonempty CHECK (reason_code IS NULL OR reason_code <> ''),
     ADD CONSTRAINT ck_job_attempts_nonneg CHECK (attempt_count >= 0),
     -- a lease is a token plus an expiry, held only while running
@@ -58,6 +58,17 @@ ALTER TABLE comparison_job
         CHECK (lease_token IS NULL OR status = 'running'),
     ADD CONSTRAINT ck_job_signature_nonempty
         CHECK (execution_signature IS NULL OR execution_signature <> '');
+
+-- v1 allowed a failed job with no error text, but v2 requires a reason for
+-- failed and rejected jobs. Give those legacy rows a stable reason code
+-- before the check is added, so the upgrade cannot fail on them.
+UPDATE comparison_job SET reason_code = 'LEGACY_V1_FAILED_NO_DETAIL'
+    WHERE status = 'failed' AND error_message IS NULL AND reason_code IS NULL;
+
+ALTER TABLE comparison_job
+    ADD CONSTRAINT ck_job_reason_required
+        CHECK (status NOT IN ('rejected', 'failed') OR reason_code IS NOT NULL
+               OR error_message IS NOT NULL);
 
 -- At most one SUCCEEDED job per execution signature (hash of ordered
 -- input checksums, normalized parameters, access scope and pipeline
@@ -112,6 +123,9 @@ ALTER TABLE comparison_input
 ALTER TABLE processing_artifact
     ADD COLUMN plane_selector text NOT NULL DEFAULT 'primary',
     ADD CONSTRAINT ck_artifact_plane_nonempty CHECK (plane_selector <> ''),
+    -- a job-level artifact (no observation) belongs to no input plane
+    ADD CONSTRAINT ck_artifact_plane_needs_observation
+        CHECK (observation_id IS NOT NULL OR plane_selector = 'primary'),
     -- MATCH SIMPLE: not checked while observation_id IS NULL (job-level artifact)
     ADD CONSTRAINT fk_artifact_input
         FOREIGN KEY (job_id, observation_id, plane_selector)
@@ -291,6 +305,22 @@ CREATE TRIGGER tr_difference_residual_artifact_type
     BEFORE INSERT OR UPDATE OF artifact_id ON difference_residual
     FOR EACH ROW EXECUTE FUNCTION difference_residual_artifact_type();
 
+-- The same rule from the other side: an artifact that already carries
+-- residuals cannot be retyped to anything but difference or significance.
+CREATE FUNCTION processing_artifact_residual_type() RETURNS trigger AS $$
+BEGIN
+    IF NEW.artifact_type NOT IN ('difference_fits', 'significance_fits')
+       AND EXISTS (SELECT 1 FROM difference_residual WHERE artifact_id = NEW.artifact_id) THEN
+        RAISE EXCEPTION 'artifact % has difference residuals; it must stay difference_fits or significance_fits',
+            NEW.artifact_id;
+    END IF;
+    RETURN NEW;
+END $$ LANGUAGE plpgsql;
+
+CREATE TRIGGER tr_processing_artifact_residual_type
+    BEFORE UPDATE OF artifact_type ON processing_artifact
+    FOR EACH ROW EXECUTE FUNCTION processing_artifact_residual_type();
+
 CREATE TABLE residual_detection (
     residual_id  bigint NOT NULL
                  REFERENCES difference_residual (residual_id) ON DELETE CASCADE,
@@ -410,6 +440,3 @@ COMMIT;
 --   JOIN processing_artifact a USING (artifact_id)
 --   JOIN detection d USING (detection_id)
 --   WHERE d.job_id <> a.job_id;
--- Residuals whose artifact was later retyped away from difference/significance:
---   SELECT r.residual_id FROM difference_residual r JOIN processing_artifact a USING (artifact_id)
---   WHERE a.artifact_type NOT IN ('difference_fits', 'significance_fits');

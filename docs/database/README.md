@@ -122,9 +122,10 @@ The v2 files add what the Final Classical V1 Tracker needs and the nine tables c
 | File | What it is |
 | --- | --- |
 | [schema_v2_additions.sql](schema_v2_additions.sql) | Upgrade from v1 to v2 |
-| [schema_v2_rollback.sql](schema_v2_rollback.sql) | Downgrade from v2 to v1; refuses, changing nothing, if data exists that v1 cannot hold |
+| [schema_v2_rollback.sql](schema_v2_rollback.sql) | Downgrade from v2 to v1; refuses, changing nothing, if any v2-only data exists (rows in new tables, populated v2 columns, leases, non-primary planes) |
+| [test_schema_v2_upgrade.sql](test_schema_v2_upgrade.sql) | Upgrade tests on legacy v1 rows; run on an empty database |
 | [test_schema_v2.sql](test_schema_v2.sql) | Tests for every v2 addition |
-| [test_schema_v2_rollback.sql](test_schema_v2_rollback.sql) | Tests that the rollback refuses when it must and restores v1 when it can |
+| [test_schema_v2_rollback.sql](test_schema_v2_rollback.sql) | Tests that the rollback refuses when it must, leaves schema and rows unchanged when it does, and restores v1 when it can |
 
 What v2 adds, with the tracker tasks that need it:
 
@@ -147,3 +148,5 @@ Run them on a scratch database that already has v1 applied:
 psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f schema_v2_additions.sql
 psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f test_schema_v2.sql
 ```
+
+**Open design question (PR #2 review):** what does `source_measurement.detection_id` mean? Either the detection on the measured image, in which case the observation and plane must match and SQL should enforce it, or the detection that supplied the position for forced photometry, in which case position and flux may come from different images. Until this is decided, SQL does not enforce a match.

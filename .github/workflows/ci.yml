@@ -114,6 +114,13 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
           psql -X -v ON_ERROR_STOP=1 -f test_schema_v2.sql
 
+      - name: Upgrade legacy v1 rows (failed jobs with no error text)
+        env:
+          PGDATABASE: spherex_upgrade_test
+        run: |
+          createdb spherex_upgrade_test
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v2_upgrade.sql
+
       - name: Roll back v2 to v1 and rerun the v1 tests
         env:
           PGDATABASE: spherex_rollback_test
