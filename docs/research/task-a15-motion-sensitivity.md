@@ -1,8 +1,8 @@
 # A15: motion sensitivity validation
 
-**Status: initial controlled-catalog validation; real-image injection and a
-usable real moving-object track remain open.** This report measures recovery
-and rate error across signal-to-noise ratio (SNR), observing baseline and
+**Status: catalog and real-image detector baselines are complete. Motion
+recovery across independent image backgrounds remains open.** This report
+measures recovery and rate error across signal-to-noise ratio (SNR), observing baseline and
 end-to-end displacement. The reproducible simulation is
 `scripts/validate_motion_sensitivity.py`; its complete 36-cell output is
 `docs/research/data/task-a15-motion-sensitivity.csv`.
@@ -105,6 +105,33 @@ short-baseline result is a caution: noise in stationary positions can create
 candidate pairs, so candidate status must remain review-only until controls
 with realistic source density and real-image injections are assessed.
 
+### Stationary cadence at a two-hour baseline
+
+The cadence comparison uses two, three, or four evenly spaced epochs over
+the same two-hour span. Each SNR and cadence uses 1,000 simulated fields
+with four stationary sources per field and the same position-error model as
+the main catalog experiment. A field counts once if it returns any track.
+Each stationary source counts once per field if any of its detections appears
+in a returned track.
+
+| Epochs | False fields at SNR 6 / 10 / 20 (1,000 each) | Sources in false tracks (12,000 pooled) |
+| ---: | ---: | ---: |
+| 2 | 19 / 7 / 12 | 38 (0.32%) |
+| 3 | 25 / 39 / 34 | 98 (0.82%) |
+| 4 | 0 / 0 / 0 | 0 (0 observed) |
+
+The pooled three-epoch rate is close to the expected 0.8% per stationary
+source from three opportunities to exceed the stationary pair threshold.
+Four epochs produced zero cases in these sparse controls. Denser fields
+can add chance associations, so these results alone do not establish an
+epoch requirement or a real-field false candidate rate.
+
+Reproduce the cadence comparison from the repository root:
+
+```sh
+PYTHONPATH=workers/reduction python scripts/validate_motion_sensitivity.py --stationary-cadence
+```
+
 ### Proposed Task 21 seed-significance rule
 
 To assess Luvya's proposed seed condition, I applied its pair-level bound to
@@ -141,6 +168,13 @@ Photutils is unavailable and dependency setup could not reach the package
 server. No real-object rate or completeness is claimed. A clean multi-epoch
 Ophelia measurement or another moving-object field is still needed for a
 real-track check.
+
+The two cached Ophelia DR1 D2 exposures (`0538_4` and `0552_1`) have
+11.403 deg² of shared sky and midpoints 81.327 hours apart, measured from
+their FITS headers with the A10 footprint code. They provide independent
+backgrounds for a two-epoch injection. The other two cached DR1 exposures
+cover M101 and have zero overlap with either Ophelia frame, so this cache
+has no third Ophelia epoch for testing the linear-motion residuals.
 
 ## Limits and follow-up
 
