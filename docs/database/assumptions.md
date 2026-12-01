@@ -143,10 +143,13 @@ the uncertainties as well as the distance, so it is not a function of
 
 ## What happens next
 
-1. Sainy confirms decisions 1 and 2 (they shape her ingest and photometry
-   code).
-2. After PR #2 merges, one migration (v2.1) adds: `track_detection.observation_id`
-   with its unique keys, `value_status` and nullable flux on
-   `source_measurement`, the `flux_unit` limit, `public_id` columns and the
-   plane-selector check, with tests and rollback, as for v2.
-3. `quality.py` gains the named sky-estimation policy (decision 6).
+1. **v2.1 part one** (`schema_v21_additions.sql`): `value_status` and
+   nullable flux on `source_measurement` (decision 3), `public_id` columns
+   (decision 4), the plane-selector check (decision 5) and one detection per
+   observation per track, with tests and a rollback. It completes task 7's
+   "fixtures distinguish unknown, masked and unavailable values".
+2. **v2.1 part two**, after Sainy confirms decisions 1 and 2 (they shape her
+   ingest and photometry code): the `archive_id` format and the `uJy` limit on
+   `source_measurement.flux_unit`.
+3. Done: `quality.py` has the named sky-estimation policy (decision 6,
+   `sky_reject`, commit b7bcb7e).
