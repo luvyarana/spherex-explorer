@@ -51,3 +51,22 @@ def test_bounded_download(monkeypatch, tmp_path, declared, data, expected):
         with pytest.raises(ValueError, match=expected):
             archive.download_product(url, destination, max_bytes=4)
         assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(("status", "calls"), [(429, 3), (503, 3), (404, 1), (None, 3)])
+def test_retry_budget(monkeypatch, tmp_path, status, calls):
+    from unittest.mock import Mock
+    from urllib.error import HTTPError, URLError
+
+    from spherex_reduction import archive
+
+    url = "https://irsa.ipac.caltech.edu/data/file.fits"
+    error = HTTPError(url, status, "", {}, None) if status else URLError(TimeoutError())
+    download = Mock(side_effect=error)
+    sleep = Mock()
+    monkeypatch.setattr(archive, "_download_once", download)
+    monkeypatch.setattr(archive.time, "sleep", sleep)
+    with pytest.raises(URLError):
+        archive.download_product(url, tmp_path / "product.fits", max_bytes=4)
+    assert download.call_count == calls
+    assert sleep.call_count == calls - 1

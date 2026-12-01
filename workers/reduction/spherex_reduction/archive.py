@@ -1,8 +1,10 @@
 """Download public SPHEREx products listed by the IRSA archive."""
 
+import math
+import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
@@ -27,11 +29,31 @@ class _NoRedirect(HTTPRedirectHandler):
         raise HTTPError(req.full_url, code, "Archive redirect refused", headers, fp)
 
 
-def download_product(url: str, destination: Path, *, max_bytes: int, timeout: float = 30) -> None:
-    """Download to a temporary sibling and publish only a complete product."""
+def download_product(
+    url: str, destination: Path, *, max_bytes: int, timeout: float = 30, attempts: int = 3
+) -> None:
+    """Download a complete product, retrying transient failures within a fixed budget."""
     validate_archive_url(url)
-    if max_bytes <= 0 or timeout <= 0:
-        raise ValueError("The size limit and timeout must be positive.")
+    if max_bytes <= 0 or not math.isfinite(timeout) or timeout <= 0 or attempts < 1:
+        raise ValueError("The size limit, timeout and attempt count must be positive.")
+    for attempt in range(attempts):
+        try:
+            _download_once(url, destination, max_bytes, timeout)
+            return
+        except HTTPError as error:
+            if error.code not in {429, 500, 502, 503, 504} or attempt == attempts - 1:
+                raise
+            error.close()
+        except URLError as error:
+            if not isinstance(error.reason, TimeoutError) or attempt == attempts - 1:
+                raise
+        except TimeoutError:
+            if attempt == attempts - 1:
+                raise
+        time.sleep(2 ** min(attempt, 3))
+
+
+def _download_once(url: str, destination: Path, max_bytes: int, timeout: float) -> None:
     opener = build_opener(_NoRedirect())
     temporary_path = None
     try:
