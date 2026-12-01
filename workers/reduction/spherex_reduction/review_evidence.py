@@ -81,8 +81,14 @@ class InputPlane:
     sha256: str | None = None
 
 
-def input_plane(path: str | Path, *, sha256: str | None = None) -> InputPlane:
-    """Read the celestial WCS and FLAGS plane of a Level 2 product."""
+def input_plane(
+    path: str | Path, *, archive_id: str | None = None, sha256: str | None = None
+) -> InputPlane:
+    """Read the celestial WCS and FLAGS plane of a Level 2 product.
+
+    Pass the stored ``archive_id`` when the local file was renamed; it
+    defaults to the file name.
+    """
     path = Path(path)
     with fits.open(path) as hdus:
         header = hdus["IMAGE"].header
@@ -92,8 +98,8 @@ def input_plane(path: str | Path, *, sha256: str | None = None) -> InputPlane:
             flags = np.asarray(hdus["FLAGS"].data)
             bits = flag_bits(hdus["FLAGS"].header)
         return InputPlane(
-            path.name.removesuffix(".fits"), celestial_wcs(header), shape, flags, bits or {},
-            str(path), sha256,
+            archive_id or path.name.removesuffix(".fits"), celestial_wcs(header), shape, flags,
+            bits or {}, str(path), sha256,
         )  # fmt: skip
 
 

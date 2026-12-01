@@ -320,6 +320,9 @@ def test_real_flags_plane_is_read_and_inspected():
     found = inspect(real, float(x), float(y))
     assert "MP_NONFUNC" in found.flags and found.rejected
     assert not inspect(real, -5.0, -5.0).on_image
+    renamed = input_plane(SAMPLE, archive_id="level2_stored_name")
+    assert renamed.archive_id == "level2_stored_name"
+    assert real.archive_id == os.path.basename(SAMPLE).removesuffix(".fits")
 
 
 def test_member_limits_apply_only_when_supplied():
