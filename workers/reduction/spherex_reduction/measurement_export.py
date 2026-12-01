@@ -11,7 +11,9 @@ An export is a directory with two files:
   jobs that produced the rows (type, parameters, execution signature) and the
   input observations, each with its archive ID and SHA-256.
 
-Only stored records are read. Display transforms (task 11) never touch an
+``export_measurements`` exports every measurement of one source or one track
+from the database, refusing if any input observation lacks a SHA-256 (as
+task 29). Only stored records are read. Display transforms (task 11) never touch an
 export: a stretch changes how an image looks, not a measured value.
 """
 
@@ -28,7 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
-from .api_store import InputFile
+from .api_store import ApiConnection, InputFile, NotResolvable, UnknownKind, resolve
 
 FORMAT_VERSION = "1.0"
 CSV_NAME = "measurements.csv"
@@ -196,3 +198,81 @@ def read_export(out_dir: str | Path) -> tuple[dict, list[dict[str, object]]]:
     if len(rows) != entry["rows"]:
         raise ExportMismatch("the CSV row count does not match the manifest")
     return manifest, rows
+
+
+#: exportable targets -> measurement column naming them
+EXPORT_KINDS: dict[str, str] = {"source": "source_id", "track": "track_id"}
+
+_ROWS = """
+SELECT m.public_id AS measurement_id,
+       CASE WHEN m.source_id IS NOT NULL THEN 'source' ELSE 'track' END AS target_kind,
+       coalesce(s.public_id, t.public_id) AS target_id,
+       o.public_id AS observation_id, o.archive_id,
+       o.observation_time AS observation_time_utc, b.band_name, m.plane_selector,
+       j.public_id AS job_id, m.method, m.ra_deg, m.dec_deg, m.aperture_radius_pix,
+       m.value_status, m.flux, m.flux_uncertainty, m.flux_unit, m.uncertainty_status,
+       m.is_upper_limit, m.limit_sigma, m.wavelength_source, m.effective_wavelength_um,
+       m.quality_flags
+  FROM source_measurement m
+  JOIN observation o ON o.observation_id = m.observation_id
+  JOIN spectral_band b ON b.band_id = o.band_id
+  JOIN comparison_job j ON j.job_id = m.job_id
+  LEFT JOIN source s ON s.source_id = m.source_id
+  LEFT JOIN candidate_track t ON t.track_id = m.track_id
+ WHERE m.{key} = $1
+ ORDER BY o.observation_time, o.archive_id, m.measurement_id
+"""
+
+_JOBS = """
+SELECT public_id, job_type, parameters, execution_signature FROM comparison_job
+ WHERE job_id IN (SELECT job_id FROM source_measurement WHERE {key} = $1)
+"""
+
+_INPUTS = """
+SELECT DISTINCT o.public_id, o.archive_id, o.sha256
+  FROM comparison_input ci JOIN observation o ON o.observation_id = ci.observation_id
+ WHERE ci.job_id IN (SELECT job_id FROM source_measurement WHERE {key} = $1)
+ ORDER BY o.archive_id
+"""
+
+
+async def export_measurements(
+    db: ApiConnection,
+    kind: str,
+    public_id: object,
+    out_dir: str | Path,
+    *,
+    created_at: datetime | None = None,
+) -> dict:
+    """Export every stored measurement of one source or track; return the manifest.
+
+    Raises ``UnknownKind`` for other kinds, ``LookupError`` if the target does
+    not exist, and ``NotResolvable`` if it has no measurements or an input
+    observation has no SHA-256.
+    """
+    if kind not in EXPORT_KINDS:
+        raise UnknownKind(f"measurements are exported per source or track, not {kind!r}")
+    internal = await resolve(db, kind, public_id)
+    if internal is None:
+        raise LookupError(f"no {kind} with public ID {public_id}")
+    key = EXPORT_KINDS[kind]
+    rows = [dict(r) for r in await db.fetch(_ROWS.format(key=key), internal)]
+    if not rows:
+        raise NotResolvable(f"{kind} {public_id} has no measurements")
+    inputs = await db.fetch(_INPUTS.format(key=key), internal)
+    missing = [r[1] for r in inputs if r[2] is None]
+    if missing:
+        raise NotResolvable(f"inputs without a SHA-256: {', '.join(missing)}")
+    jobs = [
+        ExportJob(r[0], r[1], json.loads(r[2]) if isinstance(r[2], str) else dict(r[2]), r[3])
+        for r in await db.fetch(_JOBS.format(key=key), internal)
+    ]
+    return write_export(
+        out_dir,
+        target_kind=kind,
+        target_id=rows[0]["target_id"],
+        rows=rows,
+        jobs=jobs,
+        inputs=[InputFile(r[0], r[1], r[2]) for r in inputs],
+        created_at=created_at or datetime.now(UTC),
+    )
