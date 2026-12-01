@@ -48,7 +48,7 @@ checks it.
 
 | Rule | Decision | Why |
 | --- | --- | --- |
-| A track holds at most one detection per observation | **SQL (v2.1):** `track_detection` gains `observation_id`, a composite foreign key to `detection (detection_id, observation_id)` keeps it correct, and `UNIQUE (track_id, observation_id)` forbids a second detection from the same image | Same technique as the residual and measurement links in PR #2; safe under concurrent writes, unlike a trigger |
+| A track holds at most one detection per observation | **SQL (v2.1):** `track_detection` gains `observation_id`, a composite foreign key to `detection (detection_id, observation_id)` (backed by a new unique key on those two columns) keeps it correct, and `UNIQUE (track_id, observation_id)` forbids a second detection from the same image | Same technique as the residual and measurement links in PR #2; safe under concurrent writes, unlike a trigger |
 | A comparison job has at least 2 inputs, numbered 1 to n | **Application** (job submission, task 30) plus the audit query | A count cannot be a plain constraint, and jobs are built row by row; a commit-time trigger would add locking for little gain |
 | A track has at least 2 detections | **Application** (task 21) plus the audit query | Same reason; a track is built up detection by detection |
 | Inputs of one job are spectrally compatible | **Application:** the suitability gate (tracker A1) compares local wavelength from `WCS-WAVE` at the target; the audit query keeps the coarse band check | Local wavelength is in the FITS file, not the database |
@@ -66,6 +66,13 @@ observation and plane.
 
 Decided by Luvya on 1 December 2026. Items marked "Sainy to confirm" touch
 her tasks.
+
+The SQL in decisions 4 and 5, and the track rule above, was tried on
+PostgreSQL 17.11 before being written down: `gen_random_uuid()` works with
+no extension installed, the selector pattern accepts `primary`, `IMAGE`,
+`IMAGE[2]` and `WCS-WAVE` and rejects `image`, `IMAGE[]`, `IMAGE[-1]` and
+an empty string, and the track keys refuse a second detection from the same
+observation and a wrong observation copy.
 
 ### 1. `archive_id` is the full product name (Sainy to confirm, A5)
 
@@ -139,7 +146,7 @@ the uncertainties as well as the distance, so it is not a function of
 1. Sainy confirms decisions 1 and 2 (they shape her ingest and photometry
    code).
 2. After PR #2 merges, one migration (v2.1) adds: `track_detection.observation_id`
-   with its unique key, `value_status` and nullable flux on
+   with its unique keys, `value_status` and nullable flux on
    `source_measurement`, the `flux_unit` limit, `public_id` columns and the
    plane-selector check, with tests and rollback, as for v2.
 3. `quality.py` gains the named sky-estimation policy (decision 6).
