@@ -10,7 +10,12 @@ from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.time import Time
 
-from spherex_reduction.photometry import ApertureMeasurement, measure_fits_aperture
+from spherex_reduction.photometry import (
+    ApertureError,
+    ApertureMeasurement,
+    ApertureReason,
+    measure_fits_aperture,
+)
 from spherex_reduction.wcs import observation_midpoint
 
 
@@ -104,9 +109,13 @@ def measure_track_position(
         midpoint = observation_midpoint(hdus["IMAGE"].header).utc
     position = position_at(midpoint)
     if not isinstance(position, SkyCoord) or not position.isscalar:
-        raise ValueError("Track prediction must return one scalar SkyCoord.")
+        raise ApertureError(
+            ApertureReason.INVALID_INPUT, "Track prediction must return one scalar SkyCoord."
+        )
     if not (isfinite(position.icrs.ra.deg) and isfinite(position.icrs.dec.deg)):
-        raise ValueError("Track prediction must have finite sky coordinates.")
+        raise ApertureError(
+            ApertureReason.INVALID_INPUT, "Track prediction must have finite sky coordinates."
+        )
     measurement = measure_fixed_position(
         path,
         position,

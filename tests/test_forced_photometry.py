@@ -126,8 +126,9 @@ def test_track_prediction_uses_midpoint_and_preserves_measurement_options(tmp_pa
     assert result.measurement is sentinel
     assert result.position is position
     assert calls[0][2] == dict(radius=2.5, annulus=(5, 9), limit_sigma=3, correct_epsf=True)
-    with pytest.raises(ValueError, match="scalar SkyCoord"):
+    with pytest.raises(module.ApertureError, match="scalar SkyCoord") as invalid:
         module.measure_track_position(path, lambda time: None, radius=2.5, annulus=(5, 9))
+    assert invalid.value.reason is module.ApertureReason.INVALID_INPUT
 
     from spherex_reduction.photometry import ApertureError, ApertureReason
 
