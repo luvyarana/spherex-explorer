@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from astropy import units as u
+from astropy.io import fits
 
 from spherex_reduction.fits_reader import read_observation
 from spherex_reduction.forced_photometry import gaussian_aperture_upper_limit
@@ -15,7 +16,16 @@ from spherex_reduction.quality import flag_bits, reject_mask, sky_reject
 from spherex_reduction.wcs import celestial_wcs, local_pixel_solid_angle, pixel_to_sky
 
 
-def check_file(path: Path, *, injection_coverage: bool = False) -> dict:
+def check_file(path: Path, *, injection_coverage: bool = False, correct_epsf: bool = False) -> dict:
+    if not correct_epsf:
+        return _check_file(path, injection_coverage=injection_coverage, epsf=None)
+    with fits.open(path, lazy_load_hdus=True) as hdus:
+        if "EPSF" not in hdus:
+            raise ValueError(f"No embedded EPSF extension in {path.name}.")
+        return _check_file(path, injection_coverage=injection_coverage, epsf=hdus["EPSF"])
+
+
+def _check_file(path: Path, *, injection_coverage: bool, epsf: fits.BinTableHDU | None) -> dict:
     observation = read_observation(path)
     wcs = celestial_wcs(observation.science_header)
     bits = flag_bits(observation.flags_header)
@@ -39,19 +49,37 @@ def check_file(path: Path, *, injection_coverage: bool = False) -> dict:
         if veto[y - 3 : y + 4, x - 3 : x + 4].any():
             continue
         position = pixel_to_sky(wcs, x, y)
-        result = measure_aperture(observation, position, radius=2.5, annulus=(5, 9))
+        result = measure_aperture(observation, position, radius=2.5, annulus=(5, 9), epsf=epsf)
+        flux = result.flux_ujy
         sigma = result.independent_pixel_uncertainty_ujy
+        if epsf is not None:
+            flux = result.corrected_flux_ujy
+            sigma = result.corrected_independent_pixel_uncertainty_ujy
         if sigma is None or sigma <= 0:
             continue
-        fluxes.append(result.flux_ujy)
-        scores.append(result.flux_ujy / sigma)
+        fluxes.append(flux)
+        scores.append(flux / sigma)
         if injection_coverage:
             scale = (unit * local_pixel_solid_angle(wcs, x, y)).to_value(u.uJy)
             cut = np.s_[y - 6 : y + 7, x - 6 : x + 7]
+            if epsf is None:
+                source_profile = profile
+            else:
+                from spherex_reduction.epsf import local_epsf
+
+                model = local_epsf(epsf, x, y).model
+                samples = model(
+                    x + offset[None, :], y + offset[:, None], with_bounding_box=True, fill_value=0.0
+                )
+                if not np.isfinite(samples).all() or samples.sum() <= 0:
+                    raise ValueError(f"Invalid embedded ePSF at ({x}, {y}) in {path.name}.")
+                source_profile = samples / samples.sum()
             for level in levels:
                 truth = level * sigma
-                injected.science[cut] = observation.science[cut] + profile * (truth / scale)
-                measurement = measure_aperture(injected, position, radius=2.5, annulus=(5, 9))
+                injected.science[cut] = observation.science[cut] + source_profile * (truth / scale)
+                measurement = measure_aperture(
+                    injected, position, radius=2.5, annulus=(5, 9), epsf=epsf
+                )
                 limit = gaussian_aperture_upper_limit(measurement, sigma_multiplier=1.645)
                 if limit is None:
                     raise RuntimeError("A usable control aperture unexpectedly lost its limit.")
@@ -73,6 +101,8 @@ def check_file(path: Path, *, injection_coverage: bool = False) -> dict:
         "fraction_below_minus_3_sigma": float(np.mean(scores < -3)),
         "fraction_above_plus_3_sigma": float(np.mean(scores > 3)),
     }
+    if epsf is not None:
+        report["epsf_corrected"] = True
     if injection_coverage:
         report["positive_injection_coverage"] = {
             str(level): {"covered": count, "trials": len(scores)}
@@ -85,10 +115,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fits", nargs="+", type=Path)
     parser.add_argument("--injection-coverage", action="store_true")
+    parser.add_argument("--correct-epsf", action="store_true")
     args = parser.parse_args()
     print(
         json.dumps(
-            [check_file(path, injection_coverage=args.injection_coverage) for path in args.fits],
+            [
+                check_file(
+                    path, injection_coverage=args.injection_coverage, correct_epsf=args.correct_epsf
+                )
+                for path in args.fits
+            ],
             indent=2,
         )
     )
