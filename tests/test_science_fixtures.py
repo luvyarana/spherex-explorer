@@ -1,6 +1,7 @@
 import numpy as np
 
 from spherex_reduction.fits_reader import read_observation
+from spherex_reduction.quality import flag_bits, noise_arrays
 
 
 def test_seeded_fits_reproduces_science_and_ancillary_arrays(science_frame):
@@ -24,3 +25,11 @@ def test_missing_ancillary_planes_remain_missing(science_frame):
     assert observation.flags is None
     assert observation.variance_header is None
     assert observation.flags_header is None
+
+
+def test_seeded_fixture_can_mask_known_pixels(science_frame):
+    frame = science_frame(bad_pixels=((7, 11), (10, 12)))
+    obs = read_observation(frame.path)
+    noise = noise_arrays(obs.science, obs.variance, obs.flags, flag_bits(obs.flags_header))
+    np.testing.assert_array_equal(np.argwhere(~noise.valid), [[7, 11], [10, 12]])
+    np.testing.assert_array_equal(noise.weight[~noise.valid], 0)
