@@ -167,6 +167,38 @@ Four epochs produced zero cases in these sparse controls. Denser fields
 can add chance associations, so these results alone do not establish an
 epoch requirement or a real-field false candidate rate.
 
+### Stationary-field density stress test
+
+I increased the stationary source count in a fixed 11.403 deg² synthetic
+field, with three epochs over two hours, SNR 10, and independent isotropic
+0.744″ position errors. All sources are truly stationary. Twenty fields were
+simulated at each density, using the production Task 21 association code and
+its default 0.5–300″/h rate window.
+
+| Stationary sources per epoch | Fields with false tracks | False tracks per field | Sources appearing in false tracks |
+| ---: | ---: | ---: | ---: |
+| 4 | 2/20 (10%) | 0.20 | 2/80 (2.50%) |
+| 20 | 0/20 | 0.00 | 0/400 (0%) |
+| 100 | 11/20 (55%) | 0.95 | 18/2,000 (0.90%) |
+| 500 | 19/20 (95%) | 3.80 | 72/10,000 (0.72%) |
+| 2,000 | 20/20 (100%) | 18.00 | 312/40,000 (0.78%) |
+
+At 2,000 sources, the false-track rate is 0.78% of stationary sources, close
+to the roughly 0.8% three-epoch estimate from the stationary-pair rule. Every
+field in that sample produced at least one false candidate, averaging 18 per
+field. This confirms that review flags alone can leave many candidates in a
+dense field; it does not establish a real-image false-discovery rate. The
+uniform positions, one SNR, independent Gaussian errors, and 20 trials per
+density are simplified controls. Full counts are in
+`docs/research/data/task-a15-stationary-density.csv`.
+
+Reproduce the density sweep from the repository root:
+
+```sh
+PYTHONPATH=workers/reduction python -m scripts.validate_motion_stationary_density \
+  docs/research/data/task-a15-stationary-density.csv --trials 20
+```
+
 Reproduce the cadence comparison from the repository root:
 
 ```sh
@@ -253,7 +285,8 @@ PYTHONPATH=workers/reduction python -m scripts.validate_ophelia_direct_track \
   frames; independent random omissions do not reproduce image-level
   correlations or source crowding.
 - The stationary-control scene has only four sources. Its candidate rate is a
-  diagnostic, not a field false-discovery estimate.
+  diagnostic, not a field false-discovery estimate. The density sweep scales
+  source count but still uses a uniform synthetic scene and one SNR.
 - The independent-image injections and Ophelia track use integer direct-
   detection peaks, not Task 19 fitted centroids. They do not calibrate real
   centroid errors. The synthetic injections reuse two backgrounds without
