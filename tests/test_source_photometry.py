@@ -82,7 +82,7 @@ def run(sources, seed, start_offset=0.3, **kwargs):
 
 def test_bias_at_the_reference_snr_meets_the_limits():
     dx, dy, dflux, pulls_x, pulls_flux, snr = [], [], [], [], [], []
-    for seed in range(4):  # 4 frames x 100 sources
+    for seed in range(8):  # 8 frames x 100 sources: the pull width is known to +-0.03
         sources = grid(FLUX_AT_REFERENCE, seed)
         observation, measured = run(sources, seed)
         assert len(measured) == len(sources)
@@ -100,7 +100,8 @@ def test_bias_at_the_reference_snr_meets_the_limits():
     assert abs(np.median(dflux)) <= MAX_FLUX_BIAS
     # the reported uncertainties describe the real scatter
     assert np.std(pulls_x) == pytest.approx(1.0, abs=0.15)
-    assert np.std(pulls_flux) == pytest.approx(1.0, abs=0.15)
+    # includes the background term; 1.13 without it (task 19 findings)
+    assert np.std(pulls_flux) == pytest.approx(1.0, abs=0.08)
 
 
 def test_bright_sources_are_nearly_exact():

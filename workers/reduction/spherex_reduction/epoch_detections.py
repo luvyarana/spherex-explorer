@@ -39,7 +39,7 @@ RESIDUAL_ARTIFACT_TYPES = ("difference_fits", "significance_fits")
 _STEP_PIX = 0.5  # finite-difference step for the Jacobian
 
 
-def _local_frame(v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def east_north_frame(v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Unit vectors pointing east and north at unit vector ``v``."""
     east = np.array([-v[1], v[0], 0.0])
     norm = np.linalg.norm(east)
@@ -58,7 +58,7 @@ def sky_jacobian(wcs: WCS, x: float, y: float) -> tuple[float, float, np.ndarray
     ra, dec = wcs.all_pix2world(xs, ys, 0)
     v = unit_vectors(ra, dec)
     centre = v[0]
-    east, north = _local_frame(centre)
+    east, north = east_north_frame(centre)
 
     def tangent(p):  # gnomonic coordinates (east, north) of p around the centre
         w = p @ centre

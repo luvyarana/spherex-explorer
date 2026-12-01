@@ -36,14 +36,8 @@ from itertools import combinations
 
 import numpy as np
 
-from .epoch_detections import EpochDetection
-from .motion_fit import (
-    TangentPlane,
-    elapsed_hours,
-    fit_constant_velocity,
-    offset_chi_squared,
-    predict_position,
-)
+from .epoch_detections import ARCSEC_PER_RAD, EpochDetection, east_north_frame
+from .footprint import unit_vectors
 
 #: 3 sigma for one degree of freedom per axis pair (2-D chi-square, ~99%).
 STATIONARY_CHI2 = 11.8
@@ -95,10 +89,56 @@ class AssociationResult:
     rejected_rate_pairs: int
 
 
+class TangentPlane:
+    """Gnomonic coordinates (arcsec, east and north) around one sky position.
+
+    Public: also used by task 22 (``motion.py``).
+    """
+
+    def __init__(self, ra: float, dec: float) -> None:
+        self.centre = unit_vectors(ra, dec)
+        self.east, self.north = east_north_frame(self.centre)
+
+    def xy(self, d: EpochDetection) -> np.ndarray:
+        v = unit_vectors(d.ra_deg, d.dec_deg)
+        w = v @ self.centre
+        return np.array([v @ self.east, v @ self.north]) / w * ARCSEC_PER_RAD
+
+
+def hours_between(d: EpochDetection, t0: EpochDetection) -> float:
+    """Time of ``d`` after ``t0``, in hours (negative if earlier)."""
+    return (d.observation_time - t0.observation_time).to_value("hour")
+
+
+def chi_square(offset: np.ndarray, cov: np.ndarray) -> float:
+    """Chi-square of a 2-D offset under covariance ``cov``: offset^T cov^-1 offset."""
+    return float(offset @ np.linalg.solve(cov, offset))
+
+
+def fit_constant_velocity(plane: TangentPlane, members: list[EpochDetection], t0: EpochDetection):
+    """Weighted least squares for p(t) = p0 + v t; returns p0, v, covariance of (p0, v)."""
+    a_rows, b_rows, w_blocks = [], [], []
+    for d in members:
+        t = hours_between(d, t0)
+        a_rows.append(np.array([[1, 0, t, 0], [0, 1, 0, t]], dtype=float))
+        b_rows.append(plane.xy(d))
+        w_blocks.append(np.linalg.inv(d.sky_covariance_arcsec2))
+    normal = sum(a.T @ w @ a for a, w in zip(a_rows, w_blocks, strict=True))
+    rhs = sum(a.T @ w @ b for a, w, b in zip(a_rows, w_blocks, b_rows, strict=True))
+    params_cov = np.linalg.inv(normal)
+    params = params_cov @ rhs
+    return params[:2], params[2:], params_cov
+
+
+def _predict(params, params_cov, t: float) -> tuple[np.ndarray, np.ndarray]:
+    a = np.array([[1, 0, t, 0], [0, 1, 0, t]], dtype=float)
+    return a @ np.concatenate(params), a @ params_cov @ a.T
+
+
 def _offset_chi2(a: EpochDetection, b: EpochDetection) -> tuple[np.ndarray, float]:
     plane = TangentPlane(a.ra_deg, a.dec_deg)
     offset = plane.xy(b) - plane.xy(a)
-    return offset, offset_chi_squared(offset, a.sky_covariance_arcsec2 + b.sky_covariance_arcsec2)
+    return offset, chi_square(offset, a.sky_covariance_arcsec2 + b.sky_covariance_arcsec2)
 
 
 def associate(
@@ -143,7 +183,7 @@ def associate(
         if a.key in fixed or b.key in fixed:
             continue
         offset, _ = _offset_chi2(a, b)
-        hours = abs(elapsed_hours(b, a))
+        hours = abs(hours_between(b, a))
         if hours == 0 or not rates.allows(float(np.hypot(*offset)) / hours):
             rejected += 1
             continue
@@ -168,13 +208,11 @@ def _extend(a, b, epochs, order, times, rates: RateWindow) -> TrackCandidate | N
         if epoch in (a.archive_id, b.archive_id):
             continue
         p0, v, params_cov = fit_constant_velocity(plane, members, a)
-        t = elapsed_hours(times[epoch], a)
-        predicted, predicted_cov = predict_position((p0, v), params_cov, t)
+        t = hours_between(times[epoch], a)
+        predicted, predicted_cov = _predict((p0, v), params_cov, t)
         scored = []
         for d in epochs[epoch]:
-            chi2 = offset_chi_squared(
-                plane.xy(d) - predicted, d.sky_covariance_arcsec2 + predicted_cov
-            )
+            chi2 = chi_square(plane.xy(d) - predicted, d.sky_covariance_arcsec2 + predicted_cov)
             if chi2 <= GATE_CHI2:
                 scored.append((chi2, d.key, d))
         if not scored:
@@ -192,8 +230,8 @@ def _extend(a, b, epochs, order, times, rates: RateWindow) -> TrackCandidate | N
     scored_members = []
     total = 0.0
     for d in members:
-        model = p0 + v * elapsed_hours(d, a)
-        chi2 = offset_chi_squared(plane.xy(d) - model, d.sky_covariance_arcsec2)
+        model = p0 + v * hours_between(d, a)
+        chi2 = chi_square(plane.xy(d) - model, d.sky_covariance_arcsec2)
         scored_members.append(Member(d, chi2))
         total += chi2
     dof = 2 * len(members) - 4
