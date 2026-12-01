@@ -99,3 +99,21 @@ def test_ophelia_epochs_keep_masked_gap_without_assuming_band_compatibility():
     assert measured.status is LightCurveStatus.MEASURED
     assert measured.flux_ujy == pytest.approx(6138.88, abs=0.05)
     assert measured.wavelength_um == pytest.approx(1.28217232, abs=1e-7)
+
+
+def test_missing_variance_keeps_measured_flux_when_limit_is_requested(science_frame):
+    from spherex_reduction.fits_reader import read_observation
+    from spherex_reduction.light_curves import measure_light_curve_point
+    from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
+
+    frame = science_frame(omit=("VARIANCE",))
+    header = read_observation(frame.path).science_header
+    position = pixel_to_sky(celestial_wcs(header), 16, 16)
+    options = {"passband_key": None, "radius": 2, "annulus": (4, 6)}
+    measured = measure_light_curve_point(frame.path, position, **options)
+    point = measure_light_curve_point(frame.path, position, limit_sigma=3, **options)
+
+    assert point == measured
+    assert point.status is LightCurveStatus.MEASURED
+    assert point.flux_ujy is not None
+    assert point.flux_uncertainty_ujy is point.upper_limit_ujy is point.limit_sigma is None
