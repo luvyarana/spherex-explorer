@@ -21,3 +21,26 @@ still carry a finite flux and the limit is absent.
 
 A project-wide rule for when to report limits and which multiplier to use
 is still open. Track-following measurements require validated track positions.
+
+## DR1 blank-sky check
+
+The repository's `scripts/check_blank_sky.py` accepts the full Level 2 FITS
+paths and emits JSON. It samples 256 disjoint apertures from a seed-42
+permutation of a 21-pixel grid per exposure. It vetoes flagged or known-source
+pixels in the central 7 × 7 neighborhood. Each measurement uses a
+2.5-pixel aperture and a 5–9-pixel sky annulus, without ePSF correction.
+The robust scatter is 1.4826 times the median absolute deviation of
+flux divided by its independent-pixel uncertainty.
+
+| Exposure | Median flux (µJy) | Median flux / σ | Robust scatter of flux / σ | Below −3σ | Above +3σ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| M101 `2025W19_2B_0346_1` | −4.56 | −0.075 | 1.221 | 2/256 | 2/256 |
+| M101 `2025W20_2D_0065_1` | −1.15 | −0.018 | 0.937 | 1/256 | 1/256 |
+| Ophelia `2025W31_1A_0538_4` | 20.10 | 0.204 | 0.998 | 0/256 | 0/256 |
+| Ophelia `2025W31_2A_0552_1` | 12.23 | 0.127 | 1.283 | 2/256 | 1/256 |
+
+Two exposures show about 22–28% more robust scatter than the uncertainty
+predicts. The zero-flux controls diagnose the noise and background but
+cannot establish upper-limit coverage for positive sources. Use seeded
+positive injections into real backgrounds to test coverage before adopting
+a project-wide limit policy.
