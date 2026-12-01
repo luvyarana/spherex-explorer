@@ -1,7 +1,8 @@
 # A15: motion sensitivity validation
 
-**Status: catalog and real-image detector baselines are complete. Motion
-recovery across independent image backgrounds remains open.** This report
+**Status: catalog-level and independent-background two-epoch injection
+baselines are complete. Real-object recovery and calibrated centroid
+uncertainties remain open.** This report
 measures recovery and rate error across signal-to-noise ratio (SNR), observing baseline and
 end-to-end displacement. The reproducible simulation is
 `scripts/validate_motion_sensitivity.py`; its complete 36-cell output is
@@ -90,6 +91,35 @@ is reused and no new noise is drawn, it is not an independent-epoch noise
 simulation; it also stops at peak detection and does not measure centroid
 error or run the detections through association and motion fitting.
 
+### Independent-background two-epoch injections
+
+The follow-up script `scripts/validate_motion_independent_images.py` injects
+synthetic sources into two separate Ophelia D2 products, then runs direct
+detection, Task 21 association and the Task 22 two-epoch motion fit. The frames
+are the July 30 `2025W31_1A_0538_4` and August 3 `2025W31_2A_0552_1` products;
+their `DATE-AVG` midpoints are 81.32746 hours apart. Fifty clean sky paths were
+sampled for each displacement and SNR. Each path is checked against both
+images' flags, usable pixels and pre-injection SNR before injection. The
+complete per-cell results are in
+`docs/research/data/task-a15-independent-image-injections.csv`.
+
+| End displacement | True rate | SNR 6: detected in both / associated | SNR 10: detected in both / associated | SNR 20: detected in both / associated |
+| ---: | ---: | ---: | ---: | ---: |
+| 10″ | 0.123″/h | 42/50 / 0/50 | 50/50 / 0/50 | 50/50 / 0/50 |
+| 50″ | 0.615″/h | 38/50 / 38/50 | 50/50 / 50/50 | 50/50 / 50/50 |
+| 200″ | 2.460″/h | 40/50 / 40/50 | 50/50 / 50/50 | 50/50 / 50/50 |
+| 1000″ | 12.296″/h | 42/50 / 42/50 | 50/50 / 50/50 | 50/50 / 50/50 |
+
+The 10″ paths are detected but not associated because their true rate is below
+the configured 0.5″/h floor. At supported rates, every pair detected in both
+epochs was associated. Median absolute rate errors for associated pairs range
+from 0.0137 to 0.0226″/h. The fit is necessarily provisional with two epochs.
+It uses integer direct-detection peak locations with a conservative half-pixel
+position variance; these errors are not a calibration of Task 19 centroid
+uncertainties. The experiment uses two independent real backgrounds but does
+not add fresh noise, measure field-level false candidates, or validate a
+three-epoch residual.
+
 ### Stationary controls
 
 | Baseline | SNR 6 | SNR 10 | SNR 20 |
@@ -171,10 +201,10 @@ real-track check.
 
 The two cached Ophelia DR1 D2 exposures (`0538_4` and `0552_1`) have
 11.403 deg² of shared sky and midpoints 81.327 hours apart, measured from
-their FITS headers with the A10 footprint code. They provide independent
-backgrounds for a two-epoch injection. The other two cached DR1 exposures
-cover M101 and have zero overlap with either Ophelia frame, so this cache
-has no third Ophelia epoch for testing the linear-motion residuals.
+their FITS headers with the A10 footprint code. They now support the
+independent-background two-epoch injection above. The other two cached DR1
+exposures cover M101 and have zero overlap with either Ophelia frame, so this
+cache has no third Ophelia epoch for testing the linear-motion residuals.
 
 ## Limits and follow-up
 
@@ -212,4 +242,13 @@ product:
 ```sh
 PYTHONPATH=workers/reduction python scripts/validate_motion_image_injections.py \
   /path/to/level2_product.fits docs/research/data/task-a15-real-image-injections.csv
+```
+
+Run the independent-background, two-epoch injection check with both Ophelia
+products:
+
+```sh
+PYTHONPATH=workers/reduction python -m scripts.validate_motion_independent_images \
+  /path/to/0538_4D2.fits /path/to/0552_1D2.fits \
+  docs/research/data/task-a15-independent-image-injections.csv
 ```
