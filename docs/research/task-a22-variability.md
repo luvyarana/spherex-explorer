@@ -17,6 +17,12 @@ without usable uncertainties out of this baseline test. Passband
 compatibility is established upstream. The calculation assumes independent
 epoch errors and does not model shared calibration errors.
 
+`assess_passband_series(series)` accepts the points from one A21 passband
+group. It excludes limits, gaps, and points without positive finite
+uncertainties, then applies the same minimum-epoch rule. Duplicate measured
+observations are rejected. The caller must supply one validated group;
+the helper does not establish passband compatibility.
+
 ## Seeded verification
 
 Each simulated source has six independent epochs with uncertainties of

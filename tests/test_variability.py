@@ -93,3 +93,27 @@ def test_invalid_epoch_minimum_is_refused(minimum):
 def test_explicit_epoch_minimum_controls_sample_size():
     assert assess_constant_flux([1, 2], [1, 1], min_epochs=2) is not None
     assert assess_constant_flux([1, 2, 3], [1, 1, 1], min_epochs=4) is None
+
+
+def test_passband_series_excludes_limits_gaps_and_missing_uncertainty():
+    from types import SimpleNamespace
+
+    from spherex_reduction.variability import assess_passband_series
+
+    def point(key, status="measured", uncertainty=1):
+        return SimpleNamespace(
+            archive_id=key,
+            status=status,
+            flux_ujy=10,
+            flux_uncertainty_ujy=uncertainty,
+        )
+
+    points = [point(str(i)) for i in range(3)]
+    points += [point("limit", "upper_limit"), point("gap", "masked")]
+    points += [point("missing", uncertainty=None)]
+    result = assess_passband_series(points)
+    assert result.sample_count == 3
+    assert result.mean_flux_ujy == pytest.approx(10)
+    with pytest.raises(ValueError, match="distinct observations"):
+        assess_passband_series(points + [points[0]])
+    assert assess_passband_series(points[1:]) is None
