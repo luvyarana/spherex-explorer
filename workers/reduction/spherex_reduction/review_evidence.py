@@ -50,7 +50,7 @@ from .association import (
 )
 from .epoch_detections import ARCSEC_PER_RAD, EpochDetection
 from .motion import MotionEstimate, MotionRegime
-from .quality import flag_bits, reject_mask
+from .quality import bit_counts, flag_bits, reject_mask
 from .track_quality import assess_track
 from .wcs import celestial_wcs, sky_to_pixel
 
@@ -124,9 +124,7 @@ def inspect(plane: InputPlane, x: float, y: float) -> PlaneInspection:
                                plane.sha256)  # fmt: skip
     cx, cy, h = int(round(x)), int(round(y)), INSPECT_HALF_PIX
     box = plane.flags[max(cy - h, 0) : cy + h + 1, max(cx - h, 0) : cx + h + 1]
-    word = int(np.bitwise_or.reduce((box.astype(np.int64) & 0xFFFFFFFF).ravel()))
-    names = {bit: name for name, bit in plane.bits.items()}
-    set_names = tuple(sorted(names.get(b, f"bit{b}") for b in range(32) if word & (1 << b)))
+    set_names = tuple(sorted(bit_counts(box, dict(plane.bits))))
     rejected = bool(reject_mask(box, dict(plane.bits)).any())
     return PlaneInspection(float(x), float(y), True, set_names, rejected, plane.fits_uri,
                            plane.sha256)  # fmt: skip
