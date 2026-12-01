@@ -133,3 +133,24 @@ def test_irregular_epochs_recover_motion_rate(tmp_path, injection_frame):
         east, north = first_sky.spherical_offsets_to(sky)
         assert east.arcsec / days == pytest.approx(1, abs=0.006)
         assert north.arcsec / days == pytest.approx(-2, abs=0.006)
+
+
+def test_injected_observation_preserves_auxiliary_planes(tmp_path, injection_frame):
+    from spherex_reduction.fits_reader import read_observation
+
+    wcs, image = injection_frame
+    path = tmp_path / "observation.fits"
+    write_epoch(path, wcs, image)
+    fits.append(path, np.ones_like(image), fits.Header({"EXTNAME": "VARIANCE"}))
+    fits.append(
+        path,
+        np.zeros(image.shape, dtype=np.int32),
+        fits.Header({"EXTNAME": "FLAGS", "MP_SOURCE": 21}),
+    )
+    original = read_observation(path)
+    result = inject_epoch(path, pixel_to_sky(wcs, 16, 16), 80).observation
+
+    np.testing.assert_array_equal(result.variance, original.variance)
+    np.testing.assert_array_equal(result.flags, original.flags)
+    for name in ("primary_header", "science_header", "variance_header", "flags_header"):
+        assert getattr(result, name) == getattr(original, name)

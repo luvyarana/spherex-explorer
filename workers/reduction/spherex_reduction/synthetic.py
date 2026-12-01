@@ -1,6 +1,6 @@
 """Deterministic Gaussian injections for moving-object test fixtures."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +8,7 @@ from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.time import Time
 
-from spherex_reduction.fits_reader import read_observation
+from spherex_reduction.fits_reader import FitsObservation, read_observation
 from spherex_reduction.wcs import celestial_wcs, observation_midpoint, pixel_to_sky, sky_to_pixel
 
 
@@ -16,7 +16,7 @@ from spherex_reduction.wcs import celestial_wcs, observation_midpoint, pixel_to_
 class InjectedEpoch:
     """Science copy and injection truth in native image units and microjanskys."""
 
-    science: np.ndarray
+    observation: FitsObservation
     midpoint: Time
     sky: SkyCoord
     x: float
@@ -24,6 +24,10 @@ class InjectedEpoch:
     signal_sum: float
     signal_unit: u.UnitBase
     flux_ujy: float
+
+    @property
+    def science(self) -> np.ndarray:
+        return self.observation.science
 
 
 def inject_epoch(
@@ -73,4 +77,5 @@ def inject_epoch(
     solid_angle = abs(np.linalg.det(jacobian)) * u.sr
     flux_ujy = (signal_sum * unit * solid_angle).to_value(u.uJy)
     midpoint = observation_midpoint(observation.science_header)
-    return InjectedEpoch(science, midpoint, sky, x, y, signal_sum, unit, flux_ujy)
+    injected = replace(observation, science=science)
+    return InjectedEpoch(injected, midpoint, sky, x, y, signal_sum, unit, flux_ujy)
