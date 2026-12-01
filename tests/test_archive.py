@@ -29,13 +29,18 @@ def test_archive_accepts_irsa_https():
     )
 
 
+FITS_CARD = b"SIMPLE  =                    T".ljust(80)
+
+
 @pytest.mark.parametrize(
     ("declared", "data", "expected"),
     [
-        ("4", b"fits", None),
-        ("5", b"fits", "size limit"),
-        (None, b"fits!", "size limit"),
-        ("4", b"fit", "incomplete"),
+        ("80", FITS_CARD, None),
+        ("81", FITS_CARD, "size limit"),
+        (None, FITS_CARD + b"!", "size limit"),
+        ("80", FITS_CARD[:-1], "incomplete"),
+        (None, b"<html>error</html>", "FITS SIMPLE card"),
+        (None, FITS_CARD.replace(b"T", b"F"), "FITS SIMPLE card"),
     ],
 )
 def test_bounded_download(monkeypatch, tmp_path, declared, data, expected):
@@ -52,7 +57,7 @@ def test_bounded_download(monkeypatch, tmp_path, declared, data, expected):
     url = "https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/level2_file.fits"
 
     if expected is None:
-        manifest = archive.download_product(url, destination, max_bytes=4)
+        manifest = archive.download_product(url, destination, max_bytes=80)
         assert destination.read_bytes() == data
         assert (manifest.archive_id, manifest.data_release, manifest.source_url) == (
             "level2_file",
@@ -65,7 +70,7 @@ def test_bounded_download(monkeypatch, tmp_path, declared, data, expected):
         assert datetime.fromisoformat(manifest.retrieved_at).tzinfo == UTC
     else:
         with pytest.raises(ValueError, match=expected):
-            archive.download_product(url, destination, max_bytes=4, attempts=1)
+            archive.download_product(url, destination, max_bytes=80, attempts=1)
         assert list(tmp_path.iterdir()) == []
 
 

@@ -120,6 +120,10 @@ def _download_once(url: str, destination: Path, max_bytes: int, timeout: float) 
                     checksum.update(chunk)
                 if received == 0 or (declared is not None and received != int(declared)):
                     raise IncompleteDownload("Archive product is empty or incomplete.")
+        with temporary_path.open("rb") as downloaded:
+            card = downloaded.read(80)
+        if len(card) != 80 or not card.startswith(b"SIMPLE  = ") or card[29:30] != b"T":
+            raise ValueError("Archive product does not start with a valid FITS SIMPLE card.")
         temporary_path.replace(destination)
         return received, checksum.hexdigest()
     finally:
