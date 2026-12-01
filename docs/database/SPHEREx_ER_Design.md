@@ -1,6 +1,6 @@
 # SPHEREx Explorer — ER Design (Strict 3NF under Declared Dependencies)
 
-Files that must agree with this document: `SPHEREx_ER.mmd`, `SPHEREx_ER_Diagram.svg/.png`, `schema.sql`.
+Files that must agree with this document: `SPHEREx_ER.mmd`, `SPHEREx_ER_Diagram.svg/.png`, `schema.sql` (sections 1–14, v1), and `SPHEREx_ER_v2.mmd`, `schema_v2_additions.sql` (section 15, v2).
 The 3NF claim in this document is **conditional**: it holds under the functional dependencies (FDs) and assumptions declared in §2 and §8, not "universally".
 
 ---
@@ -199,3 +199,51 @@ For a detection found on a reprojected common grid: `sky = wcs_common.pixel_to_w
 9. Artifact files actually exist at `storage_uri`; footprint matches the WCS.
 
 Audit queries for rules 1, 2 and 4 are included as comments at the end of `schema.sql`.
+
+## 15. Schema v2 (merged 1 December 2026)
+
+Schema v2 is `schema.sql` plus `schema_v2_additions.sql`, drawn in `SPHEREx_ER_v2.mmd`. CI checks that diagram against a live v2 database on every push. Sections 1–14 still describe the nine v1 tables; this section covers what v2 changes. Decisions not yet applied (the v2.1 migration) are in [assumptions.md](assumptions.md).
+
+### 15.1 New entities
+
+| Entity | One row represents | PK | Candidate keys | Foreign keys |
+|---|---|---|---|---|
+| CANDIDATE_REVIEW | one review decision on a track; rows are never changed or deleted | review_id | — | track_id → CANDIDATE_TRACK |
+| SOURCE | one fixed sky position followed across epochs | source_id | — | — |
+| DIFFERENCE_RESIDUAL | one signed feature on a difference or significance image | residual_id | (artifact_id, x_pixel, y_pixel); (residual_id, job_id) | (artifact_id, job_id, artifact_type) → PROCESSING_ARTIFACT |
+| RESIDUAL_DETECTION | the fact "detection D supports residual R" | (residual_id, detection_id) | — | (residual_id, job_id) → DIFFERENCE_RESIDUAL; (detection_id, job_id) → DETECTION |
+| SOURCE_MEASUREMENT | one calibrated photometric measurement on one input plane | measurement_id | — | (job_id, observation_id, plane_selector) → COMPARISON_INPUT; source_id → SOURCE; track_id → CANDIDATE_TRACK; (detection_id, observation_id, plane_selector) → DETECTION |
+
+### 15.2 Changes to v1 entities
+
+- **COMPARISON_INPUT** gains `plane_selector`, and its key becomes (job_id, observation_id, plane_selector), so one job can use two planes of one file. Every composite foreign key to it gains `plane_selector`.
+- **COMPARISON_JOB** gains the tracker's job states, `job_type`, `reason_code`, `attempt_count`, a lease (`lease_token`, `lease_expires_at`) and `execution_signature`. At most one succeeded job exists per signature (partial unique index).
+- **OBSERVATION** gains ingest fields (`data_release`, `sha256`, `retrieved_at`) and the native time as written in the header (`native_time`, `native_time_scale`).
+- **DETECTION** gains a stored ICRS position and its uncertainty. Like the motion fit (A7), these are results of a WCS transform, not functions of other columns.
+- **CANDIDATE_TRACK** gains motion uncertainties, a fit χ² and quality flags.
+- **PROCESSING_ARTIFACT** gains `plane_selector`, `sha256` and new artifact types.
+
+### 15.3 Normal forms
+
+The new entities are in 3NF under their declared dependencies, with two deliberate exceptions. Each is a copied column that the database itself keeps consistent:
+
+| Copy | Dependency it repeats | Why it is kept | What keeps it correct |
+|---|---|---|---|
+| `DIFFERENCE_RESIDUAL.job_id`, `artifact_type` | artifact_id → job_id, artifact_type (transitive: not 3NF) | Lets a composite foreign key enforce "a residual sits on a difference or significance artifact" and "a residual and its detections share one job". A trigger cannot do this safely when transactions run concurrently. | Composite FK to PROCESSING_ARTIFACT with `ON UPDATE CASCADE`, plus a CHECK on the type; tested with two concurrent sessions |
+| `RESIDUAL_DETECTION.job_id` | residual_id → job_id (part of the key determines it: not 2NF) | Same-job rule for the link | Both composite foreign keys include `job_id` |
+
+Because the copy can only ever equal the value it repeats, the update anomalies that normal forms prevent cannot occur. The planned v2.1 change "at most one detection per observation per track" uses the same technique (a copy of `observation_id` in TRACK_DETECTION). This replaces the trigger or application check suggested in §14, rule 4.
+
+`SOURCE_MEASUREMENT` stores no time or band: both come from OBSERVATION through its input key, as in v1. It holds exactly one of `source_id` and `track_id` (a CHECK).
+
+### 15.4 Rules moved from application to SQL in v2
+
+| Rule | v1 | v2 |
+|---|---|---|
+| A residual sits on a difference or significance artifact | — | Composite FK + CHECK |
+| A residual and its supporting detections belong to one job | — | Composite FKs |
+| A measurement's detection is on the same observation and plane | — | Composite FK |
+| A measurement has exactly one target | — | CHECK |
+| A review is never changed or deleted | — | Trigger |
+| Job state machine (§14, rule 7) | Application | States are a CHECK; transitions stay in the application (task 31) |
+

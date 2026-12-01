@@ -1,23 +1,33 @@
-# Database design (v1, nine entities)
+# Database design (schema v2, fourteen entities)
 
-The v1 relational schema for SPHEREx Explorer: PostgreSQL 12+, no extensions, normalised to 3NF under the dependencies declared in [SPHEREx_ER_Design.md](SPHEREx_ER_Design.md). It is the starting ER model in Implementation Plan v1.3, section 1.2, and the subject of tracker task 7.
+The relational schema for SPHEREx Explorer: PostgreSQL 13+, no extensions. Schema v2 is the nine v1 tables in [schema.sql](schema.sql) plus [schema_v2_additions.sql](schema_v2_additions.sql), merged on 1 December 2026 (pull request #2). The v1 part is normalised to 3NF under the dependencies declared in [SPHEREx_ER_Design.md](SPHEREx_ER_Design.md); section 15 there covers v2, including two deliberate, enforced copies. This is the ER model of Implementation Plan v1.3, section 1.2, and the subject of tracker task 7.
+
+The diagram below shows v2. CI checks it against a live v2 database on every push (`check_consistency.py --mmd SPHEREx_ER_v2.mmd`), so it cannot drift from the SQL.
 
 The model is flexible: entities and columns can be added, changed or removed through a reviewed migration that updates this diagram, the schema tests and plan section 1.2 together.
 
 ```mermaid
 ---
-title: SPHEREx Explorer ER Diagram (strict 3NF under declared FDs)
+title: SPHEREx Explorer ER Diagram, schema v2 (schema.sql + schema_v2_additions.sql)
 ---
 erDiagram
     SPECTRAL_BAND ||--o{ OBSERVATION : "classifies"
     OBSERVATION ||--o| SPATIAL_FOOTPRINT : "covers"
     OBSERVATION ||--o{ COMPARISON_INPUT : "used as"
-    COMPARISON_JOB ||--|{ COMPARISON_INPUT : "takes"
+    COMPARISON_JOB ||--o{ COMPARISON_INPUT : "takes"
     COMPARISON_JOB ||--o{ PROCESSING_ARTIFACT : "produces"
     COMPARISON_INPUT |o--o{ PROCESSING_ARTIFACT : "optionally scopes"
     COMPARISON_INPUT ||--o{ DETECTION : "yields"
+    COMPARISON_INPUT ||--o{ SOURCE_MEASUREMENT : "is measured in"
     CANDIDATE_TRACK ||--|{ TRACK_DETECTION : "groups"
     DETECTION ||--o{ TRACK_DETECTION : "supports"
+    CANDIDATE_TRACK ||--o{ CANDIDATE_REVIEW : "is reviewed in"
+    PROCESSING_ARTIFACT ||--o{ DIFFERENCE_RESIDUAL : "contains"
+    DIFFERENCE_RESIDUAL ||--o{ RESIDUAL_DETECTION : "is supported by"
+    DETECTION ||--o{ RESIDUAL_DETECTION : "supports"
+    SOURCE |o--o{ SOURCE_MEASUREMENT : "fixed target of"
+    CANDIDATE_TRACK |o--o{ SOURCE_MEASUREMENT : "moving target of"
+    DETECTION |o--o{ SOURCE_MEASUREMENT : "same-image detection for"
 
     SPECTRAL_BAND {
         int band_id PK
@@ -28,13 +38,18 @@ erDiagram
 
     OBSERVATION {
         bigint observation_id PK
-        text archive_id UK "assumption A2"
+        text archive_id UK "full product name (decision 1)"
         int band_id FK
-        timestamptz observation_time
+        timestamptz observation_time "DATE-AVG, UTC"
         double ra_center_deg
         double dec_center_deg
         text data_product
         text fits_uri "not unique"
+        text data_release "v2"
+        text sha256 "v2"
+        timestamptz retrieved_at "v2"
+        text native_time "v2, header value"
+        text native_time_scale "v2"
     }
 
     SPATIAL_FOOTPRINT {
@@ -46,24 +61,33 @@ erDiagram
     COMPARISON_JOB {
         bigint job_id PK
         timestamptz created_at
-        text status "CHECK enum"
+        text status "queued, running, retrying, succeeded, rejected, failed"
         jsonb parameters "opaque snapshot"
         text error_message
+        text job_type "v2: ingest, comparison, measurement"
+        text reason_code "v2"
+        int attempt_count "v2"
+        uuid lease_token "v2, only while running"
+        timestamptz lease_expires_at "v2"
+        text execution_signature "v2, unique among succeeded jobs"
     }
 
     COMPARISON_INPUT {
         bigint job_id PK, FK "composite PK part 1"
         bigint observation_id PK, FK "composite PK part 2"
         int input_order "UNIQUE with job_id; 1 = reference"
+        text plane_selector PK "v2, composite PK part 3"
     }
 
     PROCESSING_ARTIFACT {
         bigint artifact_id PK
         bigint job_id FK
-        bigint observation_id FK "nullable; composite FK with job_id"
+        bigint observation_id FK "nullable; composite FK to COMPARISON_INPUT"
         text artifact_type "CHECK enum"
         text storage_uri UK
         timestamptz created_at
+        text plane_selector FK "v2, primary for job-level artifacts"
+        text sha256 "v2"
     }
 
     DETECTION {
@@ -75,6 +99,12 @@ erDiagram
         double flux
         double flux_uncertainty
         double positional_uncertainty "pixels"
+        text plane_selector FK "v2, composite FK part 3"
+        double ra_deg "v2, ICRS"
+        double dec_deg "v2, ICRS"
+        double sigma_ra_arcsec "v2"
+        double sigma_dec_arcsec "v2"
+        double ra_dec_corr "v2"
     }
 
     CANDIDATE_TRACK {
@@ -83,13 +113,81 @@ erDiagram
         text classification "CHECK enum"
         double estimated_motion_ra "stored fit, arcsec per hour"
         double estimated_motion_dec "stored fit, arcsec per hour"
+        double motion_sigma_ra "v2"
+        double motion_sigma_dec "v2"
+        double fit_reduced_chi2 "v2"
+        int quality_flags "v2"
     }
 
     TRACK_DETECTION {
         bigint track_id PK, FK "composite PK part 1"
         bigint detection_id PK, FK "composite PK part 2"
         double match_distance "arcsec, nullable"
-        double match_score "nullable"
+        double match_score "chi-square, nullable"
+    }
+
+    CANDIDATE_REVIEW {
+        bigint review_id PK
+        bigint track_id FK
+        text reviewer
+        text decision "confirm, reject, inconclusive"
+        text rationale
+        text evidence_uri
+        timestamptz reviewed_at "append-only table"
+    }
+
+    SOURCE {
+        bigint source_id PK
+        double ra_deg "fixed ICRS position"
+        double dec_deg
+        timestamptz created_at
+    }
+
+    DIFFERENCE_RESIDUAL {
+        bigint residual_id PK
+        bigint artifact_id FK "composite FK to PROCESSING_ARTIFACT"
+        bigint job_id FK "copy of the artifact's job"
+        text artifact_type FK "difference_fits or significance_fits"
+        double x_pixel
+        double y_pixel
+        double ra_deg
+        double dec_deg
+        double peak_z "signed"
+        double signed_flux
+        double flux_uncertainty
+        int npix
+        int quality_flags
+        timestamptz created_at
+    }
+
+    RESIDUAL_DETECTION {
+        bigint residual_id PK, FK "composite FK with job_id"
+        bigint detection_id PK, FK "composite FK with job_id"
+        bigint job_id FK "same job on both sides"
+    }
+
+    SOURCE_MEASUREMENT {
+        bigint measurement_id PK
+        bigint job_id FK "composite FK to COMPARISON_INPUT"
+        bigint observation_id FK
+        text plane_selector FK
+        bigint source_id FK "exactly one of source_id, track_id"
+        bigint track_id FK
+        bigint detection_id FK "same observation and plane"
+        text method "aperture, psf, forced_fixed, forced_track"
+        double ra_deg
+        double dec_deg
+        double aperture_radius_pix
+        double flux "signed"
+        text flux_unit
+        text uncertainty_status "measured or unavailable"
+        double flux_uncertainty
+        boolean is_upper_limit
+        double limit_sigma
+        text wavelength_source
+        double effective_wavelength_um
+        int quality_flags
+        timestamptz created_at
     }
 ```
 
@@ -97,12 +195,13 @@ erDiagram
 | --- | --- |
 | [schema.sql](schema.sql) | The nine tables, keys, constraints and the `detection_significance` view |
 | [test_schema.sql](test_schema.sql) | Structural tests: each expected failure must raise, each expected success must not |
-| [SPHEREx_ER.mmd](SPHEREx_ER.mmd) | The ER diagram source (Mermaid), shown above |
-| [SPHEREx_ER_Diagram.svg](SPHEREx_ER_Diagram.svg) | The same diagram, rendered |
+| [SPHEREx_ER_v2.mmd](SPHEREx_ER_v2.mmd) | The v2 ER diagram source (Mermaid), shown above |
+| [SPHEREx_ER.mmd](SPHEREx_ER.mmd) | The v1 diagram (nine tables), still checked against `schema.sql` |
+| [SPHEREx_ER_Diagram.svg](SPHEREx_ER_Diagram.svg) | The v1 diagram, rendered; GitHub renders the v2 diagram above directly |
 | [SPHEREx_ER_Design.md](SPHEREx_ER_Design.md) | Assumptions, entity and attribute definitions, functional dependencies and the 1NF to 3NF analysis |
 | [SPHEREx_Audit.md](SPHEREx_Audit.md) | Audit of the design decisions and the problems corrected |
 | [assumptions.md](assumptions.md) | Every design and FITS assumption, what real files have verified, and what is still open |
-| [check_consistency.py](check_consistency.py) | Checks that the diagram and the database agree (live PostgreSQL, or `--static` against schema.sql) |
+| [check_consistency.py](check_consistency.py) | Checks that a diagram and the database agree: live PostgreSQL (v1 or, with `--mmd SPHEREx_ER_v2.mmd`, v2), or `--static` against schema.sql (v1) |
 
 ## Run the tests
 
@@ -116,9 +215,9 @@ psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f test_schema.sql
 
 All tests should pass: the last lines print `passed | failed` as `40 | 0`, and `psql` exits with an error if any test fails.
 
-## Proposed v2 additions (under review)
+## Schema v2 additions (merged 1 December 2026)
 
-The v2 files add what the Final Classical V1 Tracker needs and the nine tables cannot store. They keep all nine v1 tables and only add tables, columns and wider checks; one key changes so a job can use two planes of the same FITS file. The diagram above still shows v1 and is updated once v2 is approved.
+The v2 files add what the Final Classical V1 Tracker needs and the nine tables cannot store. They keep all nine v1 tables and only add tables, columns and wider checks; one key changes so a job can use two planes of the same FITS file. The diagram above shows the result.
 
 | File | What it is |
 | --- | --- |
