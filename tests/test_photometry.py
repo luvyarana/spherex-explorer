@@ -7,7 +7,12 @@ from astropy import units as u
 from astropy.coordinates import SkyCoord
 
 from spherex_reduction.fits_reader import read_observation
-from spherex_reduction.photometry import measure_aperture, measure_fits_aperture
+from spherex_reduction.photometry import (
+    ApertureError,
+    ApertureReason,
+    measure_aperture,
+    measure_fits_aperture,
+)
 from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
 
 
@@ -34,8 +39,9 @@ def test_masked_aperture_is_refused(science_frame):
     frame = science_frame(bad_pixels=((16, 16),))
     observation = read_observation(frame.path)
     position = pixel_to_sky(celestial_wcs(observation.science_header), 16, 16)
-    with pytest.raises(ValueError, match="aperture has missing or unusable pixels"):
+    with pytest.raises(ApertureError) as error:
         measure_aperture(observation, position, radius=2, annulus=(4, 6))
+    assert error.value.reason is ApertureReason.MASKED
 
 
 @pytest.mark.parametrize("missing_variance", [False, True])
@@ -151,3 +157,28 @@ def test_unflagged_annulus_star_does_not_bias_flux(science_frame):
     result = measure_aperture(observation, position, radius=3, annulus=(6, 10))
 
     assert abs(result.flux_ujy) < 0.01 * result.independent_pixel_uncertainty_ujy
+
+
+@pytest.mark.parametrize("x", [-5, 2])
+def test_no_coverage_has_distinct_reason(science_frame, x):
+    observation = read_observation(science_frame().path)
+    position = pixel_to_sky(celestial_wcs(observation.science_header), x, 16)
+
+    with pytest.raises(ApertureError) as error:
+        measure_aperture(observation, position, radius=2, annulus=(4, 6))
+    assert error.value.reason is ApertureReason.NO_COVERAGE
+
+
+@pytest.mark.parametrize("invalid", ["radii", "flags", "unit"])
+def test_invalid_input_has_distinct_reason(science_frame, invalid):
+    observation = read_observation(science_frame().path)
+    position = pixel_to_sky(celestial_wcs(observation.science_header), 16, 16)
+    if invalid == "flags":
+        observation = replace(observation, flags=None)
+    if invalid == "unit":
+        observation.science_header["BUNIT"] = "seconds"
+    radius = -1 if invalid == "radii" else 2
+
+    with pytest.raises(ApertureError) as error:
+        measure_aperture(observation, position, radius=radius, annulus=(4, 6))
+    assert error.value.reason is ApertureReason.INVALID_INPUT
