@@ -1,0 +1,42 @@
+"""Test one comparable passband for departures from constant flux."""
+
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.stats import chi2
+
+
+@dataclass(frozen=True)
+class ConstantFluxTest:
+    sample_count: int
+    mean_flux_ujy: float
+    chi_squared: float
+    degrees_of_freedom: int
+    p_value: float
+
+
+def assess_constant_flux(
+    flux_ujy, uncertainty_ujy, *, min_epochs: int = 3
+) -> ConstantFluxTest | None:
+    """Return a chi-square test under independent, calibrated Gaussian errors.
+
+    Supply signed measurements from distinct epochs in one comparable
+    passband. The caller handles masks, missing epochs and upper limits.
+    Return None when the usable sample is too small.
+    """
+    if min_epochs < 2:
+        raise ValueError("A constant-flux test requires at least two epochs.")
+    flux = np.asarray(flux_ujy, dtype=float)
+    sigma = np.asarray(uncertainty_ujy, dtype=float)
+    if flux.ndim != 1 or flux.shape != sigma.shape:
+        raise ValueError("Flux and uncertainty must be equally sized one-dimensional arrays.")
+    if not np.isfinite(flux).all() or not (np.isfinite(sigma) & (sigma > 0)).all():
+        raise ValueError("Each measurement needs finite flux and positive finite uncertainty.")
+    if flux.size < min_epochs:
+        return None
+
+    weights = (sigma.min() / sigma) ** 2
+    mean = float(np.average(flux, weights=weights))
+    statistic = float(np.sum(((flux - mean) / sigma) ** 2))
+    dof = flux.size - 1
+    return ConstantFluxTest(flux.size, mean, statistic, dof, float(chi2.sf(statistic, dof)))
