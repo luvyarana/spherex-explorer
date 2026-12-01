@@ -122,6 +122,14 @@ conservative half-pixel position variance. The experiment uses two independent
 real backgrounds but does not add fresh noise, measure field-level false
 candidates, or validate a three-epoch residual.
 
+The 2-D rate-error ellipse also overcovers the injected truth among associated
+pairs. Using chi-square thresholds 2.30 and 5.99 for nominal 68% and 95%
+coverage, the pooled observed coverages at supported rates were 88.2% and
+99.2% for SNR 6 (501 tracks), 98.7% and 100% for SNR 10 (599 tracks), and
+100% and 100% for SNR 20 (600 tracks). This is consistent with the deliberately
+conservative half-pixel variance and the discrete peak-position measurement;
+it should not be read as validation of Task 19's fitted-centroid errors.
+
 ### Stationary controls
 
 | Baseline | SNR 6 | SNR 10 | SNR 20 |
