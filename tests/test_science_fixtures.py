@@ -1,7 +1,9 @@
 import numpy as np
+import pytest
 from astropy import units as u
 
 from spherex_reduction.fits_reader import read_observation
+from spherex_reduction.preprocessing import preprocess_image
 from spherex_reduction.quality import flag_bits, noise_arrays
 
 
@@ -60,3 +62,24 @@ def test_irregular_motion_fixture_has_expected_times_and_offsets(irregular_motio
         east, north = first.sky.spherical_offsets_to(truth.sky)
         np.testing.assert_allclose([east.arcsec, north.arcsec], [day, -2 * day], atol=1e-8)
         np.testing.assert_allclose((truth.science - frame.science).sum(), 18)
+
+
+@pytest.mark.parametrize("missing", ["VARIANCE", "FLAGS"])
+def test_preprocessing_refuses_missing_quality_plane(science_frame, missing):
+    frame = science_frame(omit=(missing,))
+    with pytest.raises(ValueError, match="requires VARIANCE and FLAGS"):
+        preprocess_image(read_observation(frame.path))
+
+
+def test_preprocessing_excludes_bad_pixels_from_sky_estimate(science_frame):
+    frame = science_frame(bad_pixels=((7, 11), (10, 12)))
+    observation = read_observation(frame.path)
+    result = preprocess_image(observation)
+    expected_sky = frame.science.copy()
+    expected_sky[7, 11] = np.nan
+    expected_sky[10, 12] = np.nan
+    assert result.background_pixel_count == frame.science.size - 2
+    assert result.background == np.nanmedian(expected_sky)
+    np.testing.assert_array_equal(np.isnan(result.science), np.isnan(expected_sky))
+    np.testing.assert_array_equal(result.noise.weight[np.isnan(expected_sky)], 0)
+    np.testing.assert_array_equal(observation.science, frame.science)
