@@ -152,4 +152,4 @@ psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f test_schema_v2.sql
 PGDATABASE=spherex_schema_test bash test_schema_v2_concurrency.sh
 ```
 
-**Open design question (PR #2 review):** what does `source_measurement.detection_id` mean? Either the detection on the measured image, in which case the observation and plane must match and SQL should enforce it, or the detection that supplied the position for forced photometry, in which case position and flux may come from different images. Until this is decided, SQL does not enforce a match.
+**Decided in the PR #2 review (option A):** `source_measurement.detection_id` is the epoch detection on the image being measured. A composite foreign key makes the detection's observation and plane match the measurement's. The job may differ, so a separate measurement job can cite a detection that an earlier job found on the same image. Forced photometry at a position taken from another image leaves `detection_id` empty: its position is `ra_deg`/`dec_deg`, and its origin is `source_id` or `track_id`.

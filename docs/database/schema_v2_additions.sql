@@ -347,7 +347,18 @@ CREATE INDEX ix_residual_detection_detection ON residual_detection (detection_id
 --     an upper limit. wavelength_source records where the effective
 --     wavelength came from ('local_response' at the measured position,
 --     'nominal_band' from SPECTRAL_BAND, or 'unavailable').
+--     detection_id (decided in PR #2 review, option A) is the epoch
+--     detection ON THE IMAGE BEING MEASURED: the measurement and the
+--     detection share observation_id and plane_selector, enforced by a
+--     composite foreign key. The job may differ, so a separate
+--     measurement job can cite a detection found by an earlier job on the
+--     same image. Forced photometry at a position taken from ANOTHER image
+--     leaves detection_id NULL; its position is ra_deg/dec_deg, and its
+--     origin is source_id or track_id, never a cross-image detection_id.
 -- ---------------------------------------------------------------------
+ALTER TABLE detection
+    ADD CONSTRAINT uq_detection_image UNIQUE (detection_id, observation_id, plane_selector);
+
 CREATE TABLE source_measurement (
     measurement_id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     job_id                  bigint           NOT NULL,
@@ -370,9 +381,12 @@ CREATE TABLE source_measurement (
     effective_wavelength_um double precision,
     quality_flags           integer          NOT NULL DEFAULT 0,
     created_at              timestamptz      NOT NULL DEFAULT now(),
-    -- deferred for the same reason as fk_residual_detection_detection
+    -- same image: the detection's observation and plane must be this
+    -- measurement's. MATCH SIMPLE, so a NULL detection_id is not checked.
+    -- Deferred for the same reason as fk_residual_detection_detection.
     CONSTRAINT fk_measurement_detection
-        FOREIGN KEY (detection_id) REFERENCES detection (detection_id)
+        FOREIGN KEY (detection_id, observation_id, plane_selector)
+        REFERENCES detection (detection_id, observation_id, plane_selector)
         DEFERRABLE INITIALLY DEFERRED,
     CONSTRAINT fk_measurement_input
         FOREIGN KEY (job_id, observation_id, plane_selector)
@@ -428,7 +442,3 @@ COMMIT;
 -- Expired leases still marked running (worker died; A24 must reclaim):
 --   SELECT job_id FROM comparison_job
 --   WHERE status = 'running' AND lease_expires_at < now();
--- Measurements whose detection was taken on a different observation/plane:
---   SELECT m.measurement_id FROM source_measurement m
---   JOIN detection d USING (detection_id)
---   WHERE (d.observation_id, d.plane_selector) <> (m.observation_id, m.plane_selector);

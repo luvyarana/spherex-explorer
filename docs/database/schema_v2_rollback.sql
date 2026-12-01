@@ -96,6 +96,7 @@ DROP FUNCTION candidate_review_append_only();
 -- unique keys that only the residual foreign keys used
 ALTER TABLE processing_artifact DROP CONSTRAINT uq_artifact_job_type;
 ALTER TABLE detection           DROP CONSTRAINT uq_detection_job;
+ALTER TABLE detection           DROP CONSTRAINT uq_detection_image;
 
 -- candidate_track
 ALTER TABLE candidate_track
