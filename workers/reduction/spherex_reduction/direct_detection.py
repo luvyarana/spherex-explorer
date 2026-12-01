@@ -17,6 +17,7 @@ class DirectDetection:
     touches_edge: bool = False
     touches_unusable_pixel: bool = False
     touches_overflow: bool = False
+    highest_neighbor_snr: float | None = None
 
     @property
     def possible_spike(self) -> bool:
@@ -54,6 +55,14 @@ def detect_sources(
         y = yy + region[0].start
         x = xx + region[1].start
         peak = int(np.argmax(snr[y, x]))
+        highest_neighbor_snr = None
+        if yy.size == 1:
+            peak_x, peak_y = int(x[peak]), int(y[peak])
+            y0, y1 = max(peak_y - 1, 0), min(peak_y + 2, height)
+            x0, x1 = max(peak_x - 1, 0), min(peak_x + 2, width)
+            neighbors = snr[y0:y1, x0:x1].copy()
+            neighbors[peak_y - y0, peak_x - x0] = -np.inf
+            highest_neighbor_snr = float(np.max(neighbors))
         detections.append(
             DirectDetection(
                 int(x[peak]),
@@ -65,6 +74,7 @@ def detect_sources(
                 ),
                 touches_unusable_pixel=bool(np.any(near_unusable[y, x])),
                 touches_overflow=near_overflow is not None and bool(np.any(near_overflow[y, x])),
+                highest_neighbor_snr=highest_neighbor_snr,
             )
         )
     return tuple(detections)

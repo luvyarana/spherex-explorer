@@ -23,6 +23,8 @@ def test_direct_detection_groups_positive_pixels_and_excludes_masked_peaks(scien
     assert first.touches_unusable_pixel
     assert not first.touches_edge
     assert not second.touches_unusable_pixel
+    assert first.highest_neighbor_snr is None
+    assert second.highest_neighbor_snr == 0
     assert detect_sources(processed, threshold=5, min_pixels=2) == (first,)
 
 
@@ -72,3 +74,15 @@ def test_possible_spike_requires_a_single_pixel_with_usable_neighbors(science_fr
 
     candidates = detect_sources(preprocess_image(replace(original, science=science)), threshold=5)
     assert [candidate.possible_spike for candidate in candidates] == [False, True, False, False]
+
+
+def test_isolated_detection_reports_highest_neighbor_snr(science_frame):
+    original = read_observation(science_frame().path)
+    science = np.full_like(original.science, 5)
+    science[10, 10] = 10
+    science[9, 9] = 4
+    science[10, 9] = 6
+
+    (candidate,) = detect_sources(preprocess_image(replace(original, science=science)), threshold=5)
+    assert candidate.possible_spike
+    assert candidate.highest_neighbor_snr == 2
