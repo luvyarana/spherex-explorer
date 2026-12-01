@@ -210,3 +210,21 @@ def test_track_review_preserves_alternatives_and_missing_epochs():
     assert review.missing_epochs == ("missing",)
     assert review.alternatives == (("later", ("alternative-key",)),)
     assert candidate.keys == track.keys
+
+
+def test_track_review_flags_out_of_window_motion_and_poor_fit():
+    from dataclasses import replace
+
+    from spherex_reduction.track_quality import TrackQualityFlag, assess_track
+
+    [track] = associate(mover(CENTRE, 7, 90, [0, 2, 5])).tracks
+    candidate = replace(track, chi2=12)
+    window = RateWindow(max_arcsec_per_hour=6)
+
+    assert assess_track(candidate, rate_window=window, max_reduced_chi2=4).flags == (
+        TrackQualityFlag.OUTSIDE_RATE_WINDOW,
+        TrackQualityFlag.POOR_FIT,
+    )
+    assert assess_track(track, max_reduced_chi2=4).flags == ()
+    with pytest.raises(ValueError, match="finite and positive"):
+        assess_track(track, max_reduced_chi2=float("nan"))

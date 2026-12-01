@@ -2,11 +2,14 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from math import isfinite
 
-from .association import TrackCandidate
+from .association import RateWindow, TrackCandidate
 
 
 class TrackQualityFlag(StrEnum):
+    OUTSIDE_RATE_WINDOW = "outside_rate_window"
+    POOR_FIT = "poor_fit"
     PROVISIONAL = "provisional"
     MISSING_EPOCHS = "missing_epochs"
     COMPETING_DETECTIONS = "competing_detections"
@@ -19,9 +22,21 @@ class TrackQuality:
     alternatives: tuple[tuple[str, tuple[str, ...]], ...]
 
 
-def assess_track(track: TrackCandidate) -> TrackQuality:
+def assess_track(
+    track: TrackCandidate,
+    *,
+    rate_window: RateWindow | None = None,
+    max_reduced_chi2: float | None = None,
+) -> TrackQuality:
     """Summarize evidence without changing the chosen track membership."""
+    if max_reduced_chi2 is not None and (not isfinite(max_reduced_chi2) or max_reduced_chi2 <= 0):
+        raise ValueError("Maximum reduced chi-square must be finite and positive.")
     flags = []
+    if rate_window is not None and not rate_window.allows(track.rate_arcsec_per_hour):
+        flags.append(TrackQualityFlag.OUTSIDE_RATE_WINDOW)
+    if max_reduced_chi2 is not None and track.dof > 0:
+        if not isfinite(track.chi2) or track.chi2 / track.dof > max_reduced_chi2:
+            flags.append(TrackQualityFlag.POOR_FIT)
     alternatives = tuple(
         sorted((epoch, keys) for epoch, keys in track.alternatives.items() if keys)
     )
