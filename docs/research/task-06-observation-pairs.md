@@ -230,3 +230,34 @@ compatibility check.
 
 [July 30 full FITS](https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/2025W31_1A/l2b-v27-2026-222/2/level2_2025W31_1A_0538_4D2_spx_l2b-v27-2026-222.fits) ·
 [August 3 full FITS](https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/2025W31_2A/l2b-v27-2026-225/2/level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits)
+
+## Full-frame DR1 WCS and timing verification
+
+I ran the [Task 5 WCS helpers](task-05-wcs-findings.md) on the two full
+Ophelia files. Each pixel-to-sky-to-pixel check sampled 14,641 positions
+on a 17-pixel grid including all detector edges. Both passed the Task 5
+proposed numerical tolerance of 0.001 pixel. This tests coordinate
+inversion within each WCS. Absolute astrometry and cross-epoch
+registration require separate validation.
+
+| FITS observation ID | Maximum round-trip error (pixel) | FITS start (UTC) | FITS midpoint (UTC) |
+| --- | ---: | --- | --- |
+| `2025W31_1A_0538_4` | 5.95 × 10⁻⁷ | 2025-07-30 21:07:24.387 | 2025-07-30 21:08:21.946 |
+| `2025W31_2A_0552_1` | 6.89 × 10⁻⁷ | 2025-08-03 06:27:03.237 | 2025-08-03 06:28:00.796 |
+
+For both files the MOST timestamp is 1 ms earlier than FITS
+`DATE-BEG` and 57.560 seconds earlier than `DATE-AVG`. `MJD-AVG` agrees
+with `DATE-AVG` within 0.3 ms. These rows confirm that the MOST time
+matches exposure start to the tabulated precision. For astrometric
+residuals, get predictions at the FITS midpoints. The earlier
+comparison used the positions tabulated by MOST at the listed
+times, so its sub-arcsecond agreement is descriptive.
+
+Both predicted sky positions are within both full frames. In 5 × 5
+native-pixel windows centered at those predictions, 24 or 25 pixels
+passed the finite-science, positive-variance, zero-or-SOURCE screen.
+At the prediction for the corresponding epoch, the peak was 4.971
+and 3.821 MJy/sr, respectively. At the other epoch's prediction the
+peak was 0.614 and 0.462 MJy/sr, respectively. This confirms usable
+shared coverage in the two target neighborhoods. The pair remains a
+direct-source motion benchmark. Blind recovery is still pending.
