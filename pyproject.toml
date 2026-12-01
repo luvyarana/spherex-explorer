@@ -34,7 +34,7 @@ line-length = 100
 target-version = "py312"
 # check_consistency.py is the October design tool, committed unchanged; its
 # Ruff clean-up (mostly long SQL strings) is a separate follow-up commit.
-extend-exclude = ["apps/web", "docs/database/check_consistency.py"]
+extend-exclude = ["apps/web"]
 
 [tool.ruff.lint]
 # pycodestyle, pyflakes, isort, bugbear, pyupgrade
