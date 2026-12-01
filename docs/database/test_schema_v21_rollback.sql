@@ -12,7 +12,7 @@ $$ LANGUAGE sql;
 
 INSERT INTO spectral_band(band_name,wavelength_min_um,wavelength_max_um) VALUES ('RB21',1,2);
 INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri)
-  SELECT 'R21_O1', band_id, now(), 1, 1, 'spectral_image', '/d/r21' FROM spectral_band WHERE band_name='RB21';
+  SELECT 'level2_R21_O1', band_id, now(), 1, 1, 'spectral_image', '/d/r21' FROM spectral_band WHERE band_name='RB21';
 INSERT INTO comparison_job(parameters, job_type) VALUES ('{"r21":1}', 'measurement');
 INSERT INTO comparison_input(job_id,observation_id,input_order)
   SELECT job_id, observation_id, 1 FROM comparison_job, observation WHERE parameters='{"r21":1}';
@@ -36,6 +36,10 @@ SELECT pg_temp.check('v2.1 columns gone', NOT pg_temp.has_col('source_measuremen
        AND NOT pg_temp.has_col('observation','public_id') AND NOT pg_temp.has_col('track_detection','observation_id'));
 SELECT pg_temp.check('the measured row kept its flux', (SELECT flux FROM source_measurement) = 2.5);
 SELECT pg_temp.check('flux is NOT NULL again (v2)', (SELECT is_nullable FROM information_schema.columns WHERE table_name='source_measurement' AND column_name='flux') = 'NO');
+SELECT pg_temp.check('unit and archive_id checks gone', NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname IN
+       ('ck_measurement_flux_unit_ujy','ck_observation_archive_id_format','ck_observation_data_release_format')));
+SELECT pg_temp.check('detection flux comments gone', col_description('detection'::regclass,
+       (SELECT attnum FROM pg_attribute WHERE attrelid='detection'::regclass AND attname='flux')) IS NULL);
 SELECT pg_temp.check('track_detection FK back to detection_id alone', EXISTS (SELECT 1 FROM pg_constraint WHERE conname='track_detection_detection_id_fkey'));
 
 SELECT CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END AS r, name FROM results ORDER BY 1 DESC, 2;

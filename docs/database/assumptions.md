@@ -56,6 +56,7 @@ checks it.
 | `execution_signature` content | **Application** (A27): SHA-256 of the ordered input `sha256` values, the normalized parameters, the access scope and the pipeline version | Only the worker knows all four |
 | A `running` job's lease has not expired | **Application** (A24 reclaim) plus the audit query | Time-based; a constraint cannot watch the clock |
 | Detections are stored on the native grid | **Application** (A4) | The mapping needs the WCS |
+| `detection.flux` and its uncertainty are in µJy | **Application** (tasks 19, A12 convert before storing); v2.1 records the unit as a column comment | `detection` has no unit column to check; `source_measurement.flux_unit` is checked in SQL |
 
 Already enforced in SQL by PR #2: a residual and its supporting detections
 belong to one job; a residual sits on a difference or significance
@@ -74,7 +75,7 @@ no extension installed, the selector pattern accepts `primary`, `IMAGE`,
 an empty string, and the track keys refuse a second detection from the same
 observation and a wrong observation copy.
 
-### 1. `archive_id` is the full product name (Sainy to confirm, A5)
+### 1. `archive_id` is the full product name (agreed, A5)
 
 `archive_id` is the IRSA product file name without `.fits`, for example
 `level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225`. It names the exposure,
@@ -83,7 +84,11 @@ and it stays the same wherever the file is stored. `fits_uri` remains the
 local path. Ingest (A5) also fills `data_release` (from the archive path,
 for example `dr1`) and `sha256`.
 
-### 2. Flux is stored in microjanskys
+Sainy's downloader (PR #5) derives both from the IRSA URL. v2.1 checks the
+same patterns: `archive_id ~ '^level2_[A-Za-z0-9_-]+$'` and
+`data_release ~ '^[a-z0-9_-]+$'` (or NULL).
+
+### 2. Flux is stored in microjanskys (agreed)
 
 The image is surface brightness (MJy/sr). A flux is the background-
 subtracted sum over an aperture times the local pixel solid angle from the
@@ -94,6 +99,17 @@ To keep fluxes comparable across detectors and dates:
   code (tasks 19, A12) converts before storing.
 - `source_measurement.flux_unit` is limited to `'uJy'` in v2.1 (the column
   stays, so a new unit can be added deliberately later).
+
+Agreed with Sainy on 1 December 2026, with three points from her:
+
+- The rule covers the catalog photometry fields: fluxes, their
+  uncertainties and upper limits. Images and other surface-brightness
+  products keep their native MJy/sr and their FITS units.
+- The local pixel-solid-angle conversion is documented where detection
+  flux is computed.
+- For spectra (A19, A20), µJy samples keep the wavelength, passband and
+  calibration provenance needed to compare them. IRSA's spectrophotometry
+  tool also reports flux densities in µJy.
 
 ### 3. "Masked" gets its own state
 
@@ -141,15 +157,64 @@ track fit, weighted by the combined position uncertainties. It depends on
 the uncertainties as well as the distance, so it is not a function of
 `match_distance` alone, and A9 holds. Defined in task 21.
 
+## Upgrading an existing v2 database to v2.1
+
+v2 accepted some values that v2.1 forbids. Before changing anything, the
+upgrade checks every row and refuses if any breaks a v2.1 rule. The error
+lists each problem, for example:
+
+```
+schema v2.1 upgrade refused, nothing changed. 9 problem(s):
+comparison_input.plane_selector 'image' (2 rows); ...;
+track 1 holds 2 detections of observation 1;
+source_measurement.flux_unit 'mJy' (1 rows);
+observation.archive_id 'U_O1'; observation.data_release 'DR1' (2 rows)
+```
+
+Fix the rows, then rerun the upgrade. Each fix below is exercised by
+`test_schema_v21_upgrade.sql`.
+
+| Problem | Fix |
+| --- | --- |
+| Lower-case or other non-standard `plane_selector` | Rename it to the FITS extension name. The selector is part of composite foreign keys between four tables, so a plain `UPDATE` of one table fails. Change all four in **one statement** (below). If both `image` and `IMAGE` exist for the same input, merge or delete one first |
+| A track holds two detections of one observation | Decide which detection belongs to the track and delete the other `track_detection` row |
+| `flux_unit` other than `uJy` | Convert the flux and its uncertainty with the unit, for example `mJy` → multiply by 1000 |
+| `archive_id` that is not an IRSA Level 2 product name | Set it to the product file name without `.fits`, as the downloader (A5) derives it. Test or placeholder rows should be deleted instead |
+| Upper-case `data_release` | `lower(data_release)` |
+
+Renaming plane selectors to upper case in one statement:
+
+```sql
+WITH i AS (UPDATE comparison_input SET plane_selector = upper(plane_selector)
+            WHERE plane_selector <> 'primary' AND plane_selector <> upper(plane_selector)),
+     a AS (UPDATE processing_artifact SET plane_selector = upper(plane_selector)
+            WHERE plane_selector <> 'primary' AND plane_selector <> upper(plane_selector)),
+     d AS (UPDATE detection SET plane_selector = upper(plane_selector)
+            WHERE plane_selector <> 'primary' AND plane_selector <> upper(plane_selector))
+UPDATE source_measurement SET plane_selector = upper(plane_selector)
+ WHERE plane_selector <> 'primary' AND plane_selector <> upper(plane_selector);
+```
+
+PostgreSQL checks these foreign keys at the end of the statement, after all
+four tables have changed. Upper case is the right fix only when the value
+was already an extension name in the wrong case. Anything else (for example
+`sci`) needs its real extension name, which the refusal lists.
+
 ## What happens next
 
-1. **v2.1 part one** (`schema_v21_additions.sql`): `value_status` and
-   nullable flux on `source_measurement` (decision 3), `public_id` columns
-   (decision 4), the plane-selector check (decision 5) and one detection per
-   observation per track, with tests and a rollback. It completes task 7's
-   "fixtures distinguish unknown, masked and unavailable values".
-2. **v2.1 part two**, after Sainy confirms decisions 1 and 2 (they shape her
-   ingest and photometry code): the `archive_id` format and the `uJy` limit on
-   `source_measurement.flux_unit`.
+1. **v2.1** (`schema_v21_additions.sql`, PR #7) implements decisions 1 to 5
+   and the track rule. Its parts:
+   - `value_status` and nullable flux on `source_measurement` (decision 3);
+   - `public_id` columns (decision 4);
+   - the plane-selector check (decision 5);
+   - one detection per observation per track;
+   - the `uJy` limit on `source_measurement.flux_unit` (decision 2);
+   - the `archive_id` and `data_release` formats (decision 1).
+
+   It completes task 7's "fixtures distinguish unknown, masked and
+   unavailable values". The upgrade refuses existing rows that break these
+   rules (see the section above).
+2. Detection code (tasks 19, A12) converts flux to µJy before storing it,
+   using the local pixel solid angle from the WCS.
 3. Done: `quality.py` has the named sky-estimation policy (decision 6,
    `sky_reject`, commit b7bcb7e).

@@ -157,7 +157,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
           bash test_schema_v2_rollback_concurrency.sh
 
-      - name: Upgrade to v2.1 refuses forbidden track data
+      - name: Upgrade to v2.1 refuses rows that break its rules, then succeeds once fixed
         env:
           PGDATABASE: spherex_v21_upgrade_test
         run: |

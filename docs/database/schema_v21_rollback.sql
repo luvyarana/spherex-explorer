@@ -1,5 +1,5 @@
 -- =====================================================================
--- SPHEREx Explorer — roll back schema v2.1 part one to schema v2.
+-- SPHEREx Explorer — roll back schema v2.1 to schema v2.
 -- Reverses schema_v21_additions.sql in one transaction.
 -- SAFETY: locks the affected tables, then REFUSES, changing nothing, if a
 -- measurement is 'masked' or 'no_coverage' (v2 cannot store a
@@ -8,7 +8,8 @@
 -- public_id values are dropped: nothing outside the database may rely on
 -- them while v2.1 is unreleased, and a later upgrade issues new ones.
 -- track_detection.observation_id is a copy of detection.observation_id,
--- so dropping it loses nothing.
+-- so dropping it loses nothing. The unit and archive_id rules are only
+-- checks and column comments, so dropping them loses no data either.
 -- =====================================================================
 
 BEGIN;
@@ -25,6 +26,16 @@ BEGIN
             (SELECT count(*) FROM source_measurement WHERE value_status <> 'measured');
     END IF;
 END $$;
+
+-- 6. archive identifier formats
+ALTER TABLE observation
+    DROP CONSTRAINT ck_observation_data_release_format,
+    DROP CONSTRAINT ck_observation_archive_id_format;
+
+-- 5. microjansky flux unit
+COMMENT ON COLUMN detection.flux_uncertainty IS NULL;
+COMMENT ON COLUMN detection.flux IS NULL;
+ALTER TABLE source_measurement DROP CONSTRAINT ck_measurement_flux_unit_ujy;
 
 -- 4. track_detection back to a single-column detection FK
 ALTER TABLE track_detection

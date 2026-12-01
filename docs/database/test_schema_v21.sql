@@ -19,11 +19,11 @@ END $$ LANGUAGE plpgsql;
 INSERT INTO spectral_band(band_name,wavelength_min_um,wavelength_max_um) VALUES ('V21B',1.0,1.2);
 INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri)
  SELECT x, (SELECT band_id FROM spectral_band WHERE band_name='V21B'), now(), 30, 10, 'spectral_image', '/d/'||x||'.fits'
- FROM unnest(ARRAY['V21_O1','V21_O2']) x;
+ FROM unnest(ARRAY['level2_V21_O1','level2_V21_O2']) x;
 INSERT INTO comparison_job(parameters, job_type) VALUES ('{"v21":1}', 'measurement');
 CREATE TEMP TABLE f AS SELECT
-  (SELECT observation_id FROM observation WHERE archive_id='V21_O1') AS o1,
-  (SELECT observation_id FROM observation WHERE archive_id='V21_O2') AS o2,
+  (SELECT observation_id FROM observation WHERE archive_id='level2_V21_O1') AS o1,
+  (SELECT observation_id FROM observation WHERE archive_id='level2_V21_O2') AS o2,
   (SELECT job_id FROM comparison_job WHERE parameters='{"v21":1}') AS j;
 INSERT INTO comparison_input(job_id,observation_id,input_order) SELECT j,o1,1 FROM f;
 INSERT INTO comparison_input(job_id,observation_id,input_order) SELECT j,o2,2 FROM f;
@@ -59,8 +59,8 @@ END $x$$q$);
 
 -- 2. public_id
 SELECT pg_temp.expect_ok('public_id generated for new rows', $q$DO $x$ BEGIN IF EXISTS (SELECT 1 FROM observation WHERE public_id IS NULL) OR EXISTS (SELECT 1 FROM source_measurement WHERE public_id IS NULL) THEN RAISE EXCEPTION 'missing'; END IF; END $x$$q$);
-SELECT pg_temp.expect_ok('public_ids differ between rows', $q$DO $x$ BEGIN IF (SELECT count(DISTINCT public_id) FROM observation WHERE archive_id LIKE 'V21_%') <> 2 THEN RAISE EXCEPTION 'same'; END IF; END $x$$q$);
-SELECT pg_temp.expect_fail('duplicate public_id rejected', $$UPDATE observation SET public_id=(SELECT public_id FROM observation WHERE archive_id='V21_O1') WHERE archive_id='V21_O2'$$);
+SELECT pg_temp.expect_ok('public_ids differ between rows', $q$DO $x$ BEGIN IF (SELECT count(DISTINCT public_id) FROM observation WHERE archive_id LIKE 'level2_V21_%') <> 2 THEN RAISE EXCEPTION 'same'; END IF; END $x$$q$);
+SELECT pg_temp.expect_fail('duplicate public_id rejected', $$UPDATE observation SET public_id=(SELECT public_id FROM observation WHERE archive_id='level2_V21_O1') WHERE archive_id='level2_V21_O2'$$);
 SELECT pg_temp.expect_fail('NULL public_id rejected', $$UPDATE detection SET public_id=NULL WHERE detection_id=(SELECT d1 FROM f)$$);
 SELECT pg_temp.expect_ok('every API table has public_id', $q$DO $x$ BEGIN IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND column_name='public_id' AND data_type='uuid' AND is_nullable='NO') <> 8 THEN RAISE EXCEPTION 'count'; END IF; END $x$$q$);
 SELECT pg_temp.expect_ok('a review row can still be inserted (append-only table)', $$INSERT INTO candidate_review(track_id,reviewer,decision,rationale) SELECT tr,'tester','inconclusive','v2.1 public_id check' FROM f$$);
@@ -81,6 +81,23 @@ SELECT pg_temp.expect_fail('second detection of observation 1 in the same track 
 SELECT pg_temp.expect_fail('link with a wrong observation copy rejected', $$INSERT INTO track_detection(track_id,detection_id,observation_id) SELECT tr,d1b,o2 FROM f$$);
 SELECT pg_temp.expect_ok('the same detection may still join a competing track', $q$DO $x$ DECLARE t2 bigint; BEGIN INSERT INTO candidate_track DEFAULT VALUES RETURNING track_id INTO t2; INSERT INTO track_detection(track_id,detection_id,observation_id) SELECT t2,d1,o1 FROM f; END $x$$q$);
 SELECT pg_temp.expect_fail('deleting a detection that is in a track still refused', $$DELETE FROM detection WHERE detection_id=(SELECT d1 FROM f)$$);
+
+-- 5. flux density in microjanskys
+SELECT pg_temp.expect_fail('flux in another unit rejected', $$INSERT INTO source_measurement(job_id,observation_id,source_id,method,ra_deg,dec_deg,flux,flux_uncertainty,flux_unit) SELECT j,o1,src,'aperture',30,10,0.0042,0.0005,'mJy' FROM f$$);
+SELECT pg_temp.expect_fail('surface brightness unit rejected as a flux unit', $$INSERT INTO source_measurement(job_id,observation_id,source_id,method,ra_deg,dec_deg,flux,flux_uncertainty,flux_unit) SELECT j,o1,src,'aperture',30,10,0.22,0.02,'MJy/sr' FROM f$$);
+SELECT pg_temp.expect_fail('a masked row also needs the unit uJy', $$INSERT INTO source_measurement(job_id,observation_id,source_id,method,ra_deg,dec_deg,flux_unit,uncertainty_status,value_status) SELECT j,o2,src,'forced_fixed',30,10,'Jy','unavailable','masked' FROM f$$);
+SELECT pg_temp.expect_ok('detection flux columns document uJy', $q$DO $x$ BEGIN
+  IF col_description('detection'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid='detection'::regclass AND attname='flux')) NOT LIKE '%microjansky (uJy)%'
+  OR col_description('detection'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid='detection'::regclass AND attname='flux_uncertainty')) NOT LIKE '%microjansky (uJy)%'
+  THEN RAISE EXCEPTION 'no unit comment'; END IF; END $x$$q$);
+
+-- 6. archive identifiers
+SELECT pg_temp.expect_ok('a real DR1 product name accepted', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri,data_release) SELECT 'level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225', band_id, now(), 30, 10, 'spectral_image', '/d/v21dr1.fits', 'dr1' FROM spectral_band WHERE band_name='V21B'$$);
+SELECT pg_temp.expect_fail('archive_id with the .fits suffix rejected', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) SELECT 'level2_V21_X.fits', band_id, now(), 30, 10, 'spectral_image', '/d/x.fits' FROM spectral_band WHERE band_name='V21B'$$);
+SELECT pg_temp.expect_fail('archive_id that is not a level 2 product rejected', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) SELECT 'OBSID-1234', band_id, now(), 30, 10, 'spectral_image', '/d/y.fits' FROM spectral_band WHERE band_name='V21B'$$);
+SELECT pg_temp.expect_fail('archive_id that is a path rejected', $$INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri) SELECT 'level2_../etc', band_id, now(), 30, 10, 'spectral_image', '/d/z.fits' FROM spectral_band WHERE band_name='V21B'$$);
+SELECT pg_temp.expect_fail('upper-case data_release rejected', $$UPDATE observation SET data_release='DR1' WHERE archive_id='level2_V21_O1'$$);
+SELECT pg_temp.expect_ok('missing data_release still allowed', $$UPDATE observation SET data_release=NULL WHERE archive_id='level2_V21_O1'$$);
 
 SELECT CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END AS r, name FROM results ORDER BY 1 DESC, 2;
 SELECT count(*) FILTER (WHERE ok) AS passed, count(*) FILTER (WHERE NOT ok) AS failed FROM results;
