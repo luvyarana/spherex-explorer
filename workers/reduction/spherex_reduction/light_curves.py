@@ -53,13 +53,18 @@ def measure_light_curve_point(
     limit_sigma: float | None = None,
     correct_epsf: bool = False,
     data_release: str | None = None,
+    archive_id: str | None = None,
 ) -> LightCurvePoint:
-    """Measure an epoch. Supply the archive release to enable automatic comparison."""
+    """Measure an epoch. Supply the archive release to enable automatic comparison.
+
+    Pass the stored ``archive_id`` when the local file was renamed; it
+    defaults to the file name.
+    """
     path = Path(path)
     with fits.open(path, lazy_load_hdus=True) as hdus:
         midpoint = observation_midpoint(hdus["IMAGE"].header).utc
     fields = {
-        "archive_id": path.name.removesuffix(".fits"),
+        "archive_id": archive_id or path.name.removesuffix(".fits"),
         "plane_selector": "primary",
         "observation_time": midpoint,
         "passband_key": passband_key,

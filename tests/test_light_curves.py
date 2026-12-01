@@ -53,6 +53,10 @@ def test_fits_light_curve_preserves_measured_flux_and_gap_statuses(science_frame
     uncovered = measure_light_curve_point(clean.path, off_image, **options)
 
     assert measured.archive_id == "level2_clean"
+    stored = measure_light_curve_point(clean.path, center, archive_id="level2_stored", **options)
+    assert stored.archive_id == "level2_stored" and stored.flux_ujy == measured.flux_ujy
+    gap_stored = measure_light_curve_point(masked.path, center, archive_id="level2_m", **options)
+    assert gap_stored.archive_id == "level2_m"  # gaps keep the stored ID too
     assert measured.observation_time == Time("2025-08-03T06:28:00")
     assert measured.status is LightCurveStatus.MEASURED
     assert limit.status is LightCurveStatus.UPPER_LIMIT
