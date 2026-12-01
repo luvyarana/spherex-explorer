@@ -8,6 +8,9 @@ import pytest
 from astropy.io import fits
 from astropy.wcs import WCS
 
+from spherex_reduction.synthetic import inject_epoch
+from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
+
 
 @dataclass(frozen=True)
 class ScienceFrame:
@@ -52,3 +55,11 @@ def science_frame(tmp_path):
         return ScienceFrame(path, science)
 
     return build
+
+
+@pytest.fixture
+def low_signal_frame(science_frame):
+    """Inject a source whose peak is below the per-pixel noise standard deviation."""
+    frame = science_frame("low-signal")
+    wcs = celestial_wcs(fits.getheader(frame.path, "IMAGE"))
+    return frame, inject_epoch(frame.path, pixel_to_sky(wcs, 15.3, 16.7), 3)

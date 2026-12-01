@@ -33,3 +33,11 @@ def test_seeded_fixture_can_mask_known_pixels(science_frame):
     noise = noise_arrays(obs.science, obs.variance, obs.flags, flag_bits(obs.flags_header))
     np.testing.assert_array_equal(np.argwhere(~noise.valid), [[7, 11], [10, 12]])
     np.testing.assert_array_equal(noise.weight[~noise.valid], 0)
+
+
+def test_low_signal_truth_is_known_below_per_pixel_noise(low_signal_frame):
+    frame, truth = low_signal_frame
+    added = truth.science - frame.science
+    np.testing.assert_allclose(added.sum(), truth.signal_sum)
+    assert 0 < added.max() < np.sqrt(truth.observation.variance[16, 15])
+    np.testing.assert_allclose([truth.x, truth.y], [15.3, 16.7])
