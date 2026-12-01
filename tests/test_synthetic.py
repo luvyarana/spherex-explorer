@@ -86,3 +86,18 @@ def test_stamp_must_fit_at_image_edge(tmp_path, injection_frame):
     result = inject_epoch(path, pixel_to_sky(wcs, 6, 16), 80)
     assert result.science.sum() == pytest.approx(80)
     assert result.science[:, 0].sum() > 0
+
+
+@pytest.mark.parametrize("bad_pixel", [np.nan, np.inf], ids=["nan", "infinity"])
+def test_nonfinite_stamp_is_rejected(tmp_path, injection_frame, bad_pixel):
+    wcs, image = injection_frame
+    image[16, 16] = bad_pixel
+    path = tmp_path / "nonfinite.fits"
+    write_epoch(path, wcs, image)
+
+    with pytest.raises(ValueError, match="stamp contains nonfinite"):
+        inject_epoch(path, pixel_to_sky(wcs, 16, 16), 80)
+
+    result = inject_epoch(path, pixel_to_sky(wcs, 7, 16), 80)
+    np.testing.assert_equal(result.science[16, 16], bad_pixel)
+    assert result.science[:, 1:14].sum() == pytest.approx(80)
