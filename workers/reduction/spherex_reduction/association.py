@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from itertools import combinations
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from .epoch_detections import ARCSEC_PER_RAD, EpochDetection, east_north_frame
 from .footprint import unit_vectors
@@ -141,6 +142,31 @@ def _offset_chi2(a: EpochDetection, b: EpochDetection) -> tuple[np.ndarray, floa
     return offset, chi_square(offset, a.sky_covariance_arcsec2 + b.sky_covariance_arcsec2)
 
 
+def _candidate_pairs(epochs, order, rates: RateWindow):
+    """Pairs from different epochs close enough to be stationary or within the rate window.
+
+    Both tests measure the gnomonic offset, which is never shorter than the
+    angle, so a pair farther apart than the fastest allowed motion and the
+    stationary reach fails both: dropping it changes no result.
+    """
+    vectors, reach_var = {}, {}
+    for k in order:
+        members = epochs[k]
+        vectors[k] = unit_vectors([d.ra_deg for d in members], [d.dec_deg for d in members])
+        reach_var[k] = max(np.linalg.eigvalsh(d.sky_covariance_arcsec2)[-1] for d in members)
+    pairs = []
+    for i, j in combinations(range(len(order)), 2):
+        a_epoch, b_epoch = epochs[order[i]], epochs[order[j]]
+        hours = abs(hours_between(b_epoch[0], a_epoch[0]))
+        stationary = np.sqrt(STATIONARY_CHI2 * (reach_var[order[i]] + reach_var[order[j]]))
+        angle = max(rates.max_arcsec_per_hour * hours, stationary) / ARCSEC_PER_RAD
+        chord = 2 * np.sin(min(angle * (1 + 1e-6), np.pi) / 2) + 1e-12
+        tree = cKDTree(vectors[order[j]])
+        for a, near in zip(a_epoch, tree.query_ball_point(vectors[order[i]], chord), strict=True):
+            pairs += [(a, b_epoch[n]) for n in sorted(near)]
+    return pairs
+
+
 def associate(
     detections: list[EpochDetection], rates: RateWindow | None = None
 ) -> AssociationResult:
@@ -151,12 +177,7 @@ def associate(
         epochs.setdefault(d.archive_id, []).append(d)
     order = sorted(epochs, key=lambda k: (epochs[k][0].observation_time.mjd, k))
     times = {k: epochs[k][0] for k in order}  # any detection gives the epoch's time
-    pairs = [
-        (a, b)
-        for i, j in combinations(range(len(order)), 2)
-        for a in epochs[order[i]]
-        for b in epochs[order[j]]
-    ]
+    pairs = _candidate_pairs(epochs, order, rates)
 
     # Pass 1: stationary pairs (zero motion fits). A detection with stationary
     # partners in at least FIXED_PARTNER_EPOCHS other epochs (or in the only
@@ -176,8 +197,11 @@ def associate(
         epoch: [d for d in members if d.key not in fixed] for epoch, members in epochs.items()
     }
 
-    # Pass 2: seeds from pairs of moving detections at an allowed rate.
-    rejected = 0
+    # Pass 2: seeds from pairs of moving detections at an allowed rate. Pairs
+    # never formed (too far apart) count as rejected, as before.
+    counts = [len(moving[k]) for k in order]
+    rejected = sum(counts[i] * counts[j] for i, j in combinations(range(len(order)), 2))
+    rejected -= sum(1 for a, b in pairs if a.key not in fixed and b.key not in fixed)
     found: dict[frozenset[str], TrackCandidate] = {}
     for a, b in pairs:
         if a.key in fixed or b.key in fixed:

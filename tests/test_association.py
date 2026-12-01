@@ -273,3 +273,38 @@ def test_stellar_rate_requires_an_explicit_lower_association_gate():
     estimate = estimate_motion(result.tracks[0], max_span_hours=6)
     regime = estimate.motion_regime(stellar_ceiling_arcsec_per_hour=10 / (365.25 * 24))
     assert regime is MotionRegime.POSSIBLE_PROPER_MOTION
+
+
+def test_pair_prefilter_changes_no_result(monkeypatch):
+    """The KD-tree prefilter gives exactly what trying every pair gives."""
+    from itertools import combinations
+
+    import spherex_reduction.association as association
+
+    rng = np.random.default_rng(7)
+    scene = stars(CENTRE, HOURS, count=4)
+    for k in range(6):  # movers of many rates, some outside the window
+        start = CENTRE.directional_offset_by(rng.uniform(0, 360) * u.deg, 200 * u.arcsec)
+        rate = [0.3, 2.0, 20.0, 120.0, 290.0, 400.0][k]
+        scene += mover(start, rate, rng.uniform(0, 360), HOURS, x=10 + k)
+    for epoch, h in enumerate(HOURS):  # unrelated detections across a wide field
+        for n in range(30):
+            p = CENTRE.directional_offset_by(rng.uniform(0, 360) * u.deg,
+                                             rng.uniform(0, 3600) * u.arcsec)  # fmt: skip
+            scene.append(det(epoch, p.ra.deg, p.dec.deg, h, x=1000 + n))
+
+    def every_pair(epochs, order, rates):
+        return [
+            (a, b)
+            for i, j in combinations(range(len(order)), 2)
+            for a in epochs[order[i]]
+            for b in epochs[order[j]]
+        ]
+
+    for window in (RateWindow(), RateWindow(1.0, 50.0)):
+        fast = associate(scene, window)
+        monkeypatch.setattr(association, "_candidate_pairs", every_pair)
+        slow = associate(scene, window)
+        monkeypatch.undo()
+        assert fast == slow
+        assert len(fast.tracks) >= 3
