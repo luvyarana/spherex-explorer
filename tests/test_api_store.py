@@ -231,12 +231,18 @@ async def _cleanup(db, tag):
         job_ids,
     )
     track_ids = [r[0] for r in tracks]
+    sources = await db.fetch(
+        "SELECT DISTINCT source_id FROM source_measurement WHERE job_id = ANY($1::bigint[])",
+        job_ids,
+    )
+    source_ids = [r[0] for r in sources]
     async with db.transaction():
         await db.execute("SET LOCAL session_replication_role = replica")  # reviews are append-only
         await db.execute(
             "DELETE FROM candidate_review WHERE track_id = ANY($1::bigint[])", track_ids
         )
         await db.execute("DELETE FROM source_measurement WHERE job_id = ANY($1::bigint[])", job_ids)
+        await db.execute("DELETE FROM source WHERE source_id = ANY($1::bigint[])", source_ids)
         await db.execute(
             "DELETE FROM track_detection WHERE track_id = ANY($1::bigint[])", track_ids
         )
