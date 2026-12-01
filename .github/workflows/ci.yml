@@ -34,8 +34,23 @@ jobs:
       - name: Ruff format check
         run: uv run ruff format --check .
 
+      # Real public SPHEREx products for the tests that need them, fetched once and
+      # cached; each is checked against a pinned SHA-256. If IRSA is unreachable
+      # on a cache miss, those tests skip (the step shows as failed, not the job).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/spherex-data
+          key: spherex-real-data-${{ hashFiles('scripts/fetch_test_data.py') }}
+
+      - name: Fetch real SPHEREx test data
+        continue-on-error: true
+        run: uv run python scripts/fetch_test_data.py /home/runner/spherex-data
+
       - name: Pytest
-        run: uv run pytest
+        env:
+          SPHEREX_SAMPLE_FITS: /home/runner/spherex-data/level2_2025W17_4B_0001_1D2_spx_l2b-v20-2025-240.fits
+          SPHEREX_SAMPLE_FITS_2: /home/runner/spherex-data/level2_2025W17_4B_0001_2D2_spx_l2b-v20-2025-240.fits
+        run: uv run pytest -ra
 
   frontend:
     name: Frontend lint, format and build
