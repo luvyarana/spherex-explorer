@@ -97,7 +97,7 @@ The follow-up script `scripts/validate_motion_independent_images.py` injects
 synthetic sources into two separate Ophelia D2 products, then runs direct
 detection, Task 21 association and the Task 22 two-epoch motion fit. The frames
 are the July 30 `2025W31_1A_0538_4` and August 3 `2025W31_2A_0552_1` products;
-their `DATE-AVG` midpoints are 81.32746 hours apart. Fifty clean sky paths were
+their `DATE-AVG` midpoints are 81.32746 hours apart. Two hundred clean sky paths were
 sampled for each displacement and SNR. Each path is checked against both
 images' flags, usable pixels and pre-injection SNR before injection. The
 complete per-cell results are in
@@ -105,20 +105,22 @@ complete per-cell results are in
 
 | End displacement | True rate | SNR 6: detected in both / associated | SNR 10: detected in both / associated | SNR 20: detected in both / associated |
 | ---: | ---: | ---: | ---: | ---: |
-| 10″ | 0.123″/h | 42/50 / 0/50 | 50/50 / 0/50 | 50/50 / 0/50 |
-| 50″ | 0.615″/h | 38/50 / 38/50 | 50/50 / 50/50 | 50/50 / 50/50 |
-| 200″ | 2.460″/h | 40/50 / 40/50 | 50/50 / 50/50 | 50/50 / 50/50 |
-| 1000″ | 12.296″/h | 42/50 / 42/50 | 50/50 / 50/50 | 50/50 / 50/50 |
+| 10″ | 0.123″/h | 152/200 / 0/200 | 200/200 / 0/200 | 200/200 / 0/200 |
+| 50″ | 0.615″/h | 167/200 / 167/200 | 200/200 / 199/200 | 200/200 / 200/200 |
+| 200″ | 2.459″/h | 171/200 / 171/200 | 200/200 / 200/200 | 200/200 / 200/200 |
+| 1000″ | 12.296″/h | 163/200 / 163/200 | 200/200 / 200/200 | 200/200 / 200/200 |
 
 The 10″ paths are detected but not associated because their true rate is below
-the configured 0.5″/h floor. At supported rates, every pair detected in both
-epochs was associated. Median absolute rate errors for associated pairs range
-from 0.0137 to 0.0226″/h. The fit is necessarily provisional with two epochs.
-It uses integer direct-detection peak locations with a conservative half-pixel
-position variance; these errors are not a calibration of Task 19 centroid
-uncertainties. The experiment uses two independent real backgrounds but does
-not add fresh noise, measure field-level false candidates, or validate a
-three-epoch residual.
+the configured 0.5″/h floor. At 50″ and SNR 10, one detected pair's noisy
+fitted rate fell below that floor; the other detected pairs at supported rates
+were associated. Median absolute rate errors for associated pairs range from
+0.0151 to 0.0266″/h. The RMS radial error of direct-detection peak positions
+is 0.48–0.52 pixels at SNR 6, 0.34–0.38 pixels at SNR 10, and 0.28–0.31
+pixels at SNR 20. These are pixel-peak errors, not calibrated centroid
+uncertainties. The fit is necessarily provisional with two epochs and uses a
+conservative half-pixel position variance. The experiment uses two independent
+real backgrounds but does not add fresh noise, measure field-level false
+candidates, or validate a three-epoch residual.
 
 ### Stationary controls
 
