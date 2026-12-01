@@ -24,6 +24,8 @@ from spherex_reduction.spectral_comparison import (
     RESPONSE,
     Reason,
     SpectralMeasurement,
+    compare,
+    compare_spectra,
     compatibility,
     exposure_identity,
     from_spectral_sample,
@@ -189,3 +191,78 @@ def test_shared_fixture_real_pair_has_insufficient_overlap():
     assert result.reasons == (Reason.INSUFFICIENT_OVERLAP,)
     assert result.overlap_fraction == pytest.approx(0.026, abs=0.003)
     assert result.fractional_offset == pytest.approx(0.0234, abs=0.001)
+
+
+def test_compatible_pairs_get_a_difference_and_its_significance():
+    result = compare(measurement("a"), measurement("b", flux=112.0, flux_uncertainty=12.0))
+    assert result.compatibility.compatible
+    assert result.difference == 12.0
+    assert result.difference_uncertainty == pytest.approx(13.0)
+    assert result.significance == pytest.approx(12 / 13)
+
+
+def test_incompatible_pairs_get_no_numbers():
+    result = compare(measurement("a"), measurement("b", calibration="other", flux=500.0))
+    assert result.compatibility.reasons == (Reason.DIFFERENT_CALIBRATION,)
+    assert result.difference is None and result.significance is None
+
+
+def test_a_missing_uncertainty_gives_a_difference_without_significance():
+    result = compare(measurement("a"), measurement("b", flux=90.0, flux_uncertainty=None))
+    assert result.difference == -10.0
+    assert result.difference_uncertainty is None and result.significance is None
+
+
+def test_spectra_are_compared_only_where_samples_match():
+    bw = 0.033
+    first = [
+        measurement("f1", wavelength=1.300, bandwidth=bw),
+        measurement("f2", wavelength=1.340, bandwidth=bw),
+        measurement("f3", wavelength=1.400, bandwidth=bw),  # nothing near it in the second
+        measurement(
+            "f4",
+            wavelength=1.450,
+            bandwidth=bw,
+            value_status="masked",
+            flux=None,
+            flux_uncertainty=None,
+        ),  # fmt: skip
+    ]
+    second = [
+        measurement("s2", wavelength=1.342, bandwidth=bw, flux=110.0),
+        measurement("s1", wavelength=1.301, bandwidth=bw, flux=95.0),
+        measurement("s4", wavelength=1.450, bandwidth=bw),  # its partner is masked
+        measurement("s5", wavelength=1.520, bandwidth=bw),
+    ]
+    result = compare_spectra(first, second)
+    assert [(p.first.archive_id, p.second.archive_id) for p in result.pairs] == [
+        ("level2_a20_f1", "level2_a20_s1"),
+        ("level2_a20_f2", "level2_a20_s2"),
+    ]
+    assert [p.difference for p in result.pairs] == [-5.0, 10.0]
+    assert [m.archive_id for m in result.unmatched_first] == ["level2_a20_f3", "level2_a20_f4"]
+    assert [m.archive_id for m in result.unmatched_second] == ["level2_a20_s4", "level2_a20_s5"]
+    # the bandpass intersections 1.2845-1.3165 and 1.3255-1.3565 do not touch
+    assert np.allclose(
+        result.matched_support_um,
+        ((1.301 - bw / 2, 1.300 + bw / 2), (1.342 - bw / 2, 1.340 + bw / 2)),
+    )
+
+
+def test_each_sample_is_matched_once_with_its_closest_partner():
+    bw = 0.04
+    first = [measurement("far", wavelength=1.374, bandwidth=bw),
+             measurement("near", wavelength=1.371, bandwidth=bw)]  # fmt: skip
+    second = [measurement("only", wavelength=1.370, bandwidth=bw)]
+    result = compare_spectra(first, second)
+    assert [p.first.archive_id for p in result.pairs] == ["level2_a20_near"]
+    assert [m.archive_id for m in result.unmatched_first] == ["level2_a20_far"]
+    assert compare_spectra(list(reversed(first)), second) == result
+
+
+def test_spectra_with_no_compatible_samples_stay_separate():
+    first = [measurement("a")]
+    second = [measurement("b", detector=4)]
+    result = compare_spectra(first, second)
+    assert result.pairs == () and result.matched_support_um == ()
+    assert result.unmatched_first == tuple(first) and result.unmatched_second == tuple(second)

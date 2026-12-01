@@ -26,10 +26,12 @@ calibration product is used.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+import numpy as np
 from astropy.io import fits
 
 from .spectra import SpectralSample
@@ -166,3 +168,86 @@ def compatibility(a: SpectralMeasurement, b: SpectralMeasurement) -> Compatibili
         if width > MAX_BANDWIDTH_DIFFERENCE:
             reasons.append(Reason.BANDWIDTH_MISMATCH)
     return Compatibility(tuple(reasons), overlap, width, offset)
+
+
+@dataclass(frozen=True)
+class PairComparison:
+    first: SpectralMeasurement
+    second: SpectralMeasurement
+    compatibility: Compatibility
+    # quantitative results exist only for a compatible pair (else None)
+    difference: float | None  # second - first, in the shared flux unit
+    difference_uncertainty: float | None  # independent errors in quadrature
+    significance: float | None  # difference / its uncertainty
+
+
+def compare(first: SpectralMeasurement, second: SpectralMeasurement) -> PairComparison:
+    """Compare two measurements, or say why they may not be compared."""
+    result = compatibility(first, second)
+    if not result.compatible:
+        return PairComparison(first, second, result, None, None, None)
+    difference = second.flux - first.flux
+    if first.flux_uncertainty is None or second.flux_uncertainty is None:
+        return PairComparison(first, second, result, difference, None, None)
+    sigma = float(np.hypot(first.flux_uncertainty, second.flux_uncertainty))
+    return PairComparison(first, second, result, difference, sigma, difference / sigma)
+
+
+@dataclass(frozen=True)
+class SpectralComparison:
+    pairs: tuple[PairComparison, ...]  # compatible matches, by wavelength
+    unmatched_first: tuple[SpectralMeasurement, ...]  # still valid as a separate spectrum
+    unmatched_second: tuple[SpectralMeasurement, ...]
+    matched_support_um: tuple[tuple[float, float], ...]  # where both spectra are comparable
+
+
+def _by_wavelength(m: SpectralMeasurement) -> tuple:
+    return (m.wavelength_um is None, m.wavelength_um or 0.0, m.archive_id)
+
+
+def compare_spectra(
+    first: Sequence[SpectralMeasurement], second: Sequence[SpectralMeasurement]
+) -> SpectralComparison:
+    """Match two spectra sample by sample and compare only compatible matches.
+
+    Each sample is used at most once. Pairs are taken in order of decreasing
+    overlap, so a sample is matched with its closest compatible partner.
+    Samples with no compatible partner are listed, never dropped or
+    interpolated, and the matched support is the merged intersection of the
+    matched bandpasses.
+    """
+    candidates = []
+    for i, a in enumerate(first):
+        for j, b in enumerate(second):
+            result = compatibility(a, b)
+            if result.compatible:
+                candidates.append((-result.overlap_fraction, a.archive_id, b.archive_id, i, j))
+    used_first: set[int] = set()
+    used_second: set[int] = set()
+    pairs = []
+    for *_, i, j in sorted(candidates):
+        if i in used_first or j in used_second:
+            continue
+        used_first.add(i)
+        used_second.add(j)
+        pairs.append(compare(first[i], second[j]))
+    pairs.sort(key=lambda p: (_by_wavelength(p.first), _by_wavelength(p.second)))
+
+    support: list[list[float]] = []
+    for lo, hi in sorted(
+        (max(p.first.interval_um[0], p.second.interval_um[0]),
+         min(p.first.interval_um[1], p.second.interval_um[1]))
+        for p in pairs
+    ):  # fmt: skip
+        if support and lo <= support[-1][1]:
+            support[-1][1] = max(support[-1][1], hi)
+        else:
+            support.append([lo, hi])
+    return SpectralComparison(
+        tuple(pairs),
+        tuple(sorted((m for k, m in enumerate(first) if k not in used_first), key=_by_wavelength)),
+        tuple(
+            sorted((m for k, m in enumerate(second) if k not in used_second), key=_by_wavelength)
+        ),
+        tuple((lo, hi) for lo, hi in support),
+    )
