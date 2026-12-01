@@ -45,3 +45,27 @@ predicts. The zero-flux controls diagnose the noise and background but
 cannot establish upper-limit coverage for positive sources. Use seeded
 positive injections into real backgrounds to test coverage before adopting
 a project-wide limit policy.
+
+## Positive injections on DR1 backgrounds
+
+Rerun the diagnostic with `--injection-coverage` and the same four FITS
+paths. At each of the 256 positions per exposure, the diagnostic adds a
+Gaussian (1.2-pixel sigma) scaled to a known uncorrected aperture flux of
+2, 3, or 5 times the local predicted uncertainty. It remeasures the local
+median sky and tests the upper limit at `k = 1.645` (nominal 95%).
+The input FITS files are read only.
+
+| Exposure | 2σ covered | 3σ covered | 5σ covered |
+| --- | ---: | ---: | ---: |
+| M101 `2025W19_2B_0346_1` | 242/256 | 242/256 | 242/256 |
+| M101 `2025W20_2D_0065_1` | 241/256 | 241/256 | 241/256 |
+| Ophelia `2025W31_1A_0538_4` | 242/256 | 242/256 | 242/256 |
+| Ophelia `2025W31_2A_0552_1` | 243/256 | 243/256 | 243/256 |
+| Total per injected level | 968/1,024 | 968/1,024 | 968/1,024 |
+
+Coverage was 94.5% per level. Each level reused the same backgrounds. With
+truth above the 1.645σ floor, coverage is largely controlled by the same
+lower tail of the background error, so the identical counts are expected.
+This is a check of fixed-position, uncorrected aperture flux on the sampled
+DR1 backgrounds. Broader release-level calibration and ePSF-corrected
+coverage remain open.
