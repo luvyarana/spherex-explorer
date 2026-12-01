@@ -21,6 +21,7 @@ from __future__ import annotations
 import warnings
 
 import numpy as np
+from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.time import Time
@@ -80,3 +81,13 @@ def observation_midpoint(header: fits.Header) -> Time:
         raise KeyError("DATE-AVG (exposure midpoint) is missing from the header")
     scale = str(header.get("TIMESYS", "UTC")).strip().lower()
     return Time(header["DATE-AVG"], format="isot", scale=scale)
+
+
+def local_pixel_solid_angle(wcs: WCS, x: float, y: float) -> u.Quantity:
+    """Estimate the local sky area of a pixel using the celestial WCS Jacobian."""
+    center = pixel_to_sky(wcs, x, y)
+    neighbors = pixel_to_sky(wcs, [x + 0.5, x - 0.5, x, x], [y, y, y + 0.5, y - 0.5])
+    east, north = center.spherical_offsets_to(neighbors)
+    offsets = np.vstack([east.rad, north.rad])
+    jacobian = np.column_stack([offsets[:, 0] - offsets[:, 1], offsets[:, 2] - offsets[:, 3]])
+    return abs(np.linalg.det(jacobian)) * u.sr
