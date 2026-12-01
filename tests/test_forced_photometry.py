@@ -1,0 +1,39 @@
+from dataclasses import replace
+
+import pytest
+from astropy import units as u
+
+from spherex_reduction.forced_photometry import gaussian_aperture_upper_limit
+from spherex_reduction.photometry import ApertureMeasurement
+
+
+@pytest.fixture
+def measurement():
+    return ApertureMeasurement(-2, 5 * u.MJy / u.sr, 2, (4, 6), 13, 60, 4)
+
+
+def test_limit_retains_the_signed_measurement(measurement):
+    limit = gaussian_aperture_upper_limit(measurement, sigma_multiplier=3)
+    assert limit.flux_ujy == 12
+    assert limit.confidence == pytest.approx(0.9986501)
+    assert measurement.flux_ujy == -2
+
+
+def test_limit_uses_matching_corrected_uncertainty(measurement):
+    corrected = replace(
+        measurement, corrected_flux_ujy=2, corrected_independent_pixel_uncertainty_ujy=5
+    )
+    assert gaussian_aperture_upper_limit(corrected, sigma_multiplier=3).flux_ujy == 17
+    unavailable = replace(corrected, corrected_independent_pixel_uncertainty_ujy=None)
+    assert gaussian_aperture_upper_limit(unavailable, sigma_multiplier=3) is None
+
+
+@pytest.mark.parametrize("sigma", [None, 0, -1, float("nan"), float("inf")])
+def test_limit_requires_usable_noise(measurement, sigma):
+    unavailable = replace(measurement, independent_pixel_uncertainty_ujy=sigma)
+    assert gaussian_aperture_upper_limit(unavailable, sigma_multiplier=3) is None
+
+
+def test_limit_rejects_invalid_confidence_multiplier(measurement):
+    with pytest.raises(ValueError, match="finite and positive"):
+        gaussian_aperture_upper_limit(measurement, sigma_multiplier=0)
