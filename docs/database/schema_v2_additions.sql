@@ -391,12 +391,17 @@ CREATE TABLE source_measurement (
     CONSTRAINT fk_measurement_input
         FOREIGN KEY (job_id, observation_id, plane_selector)
         REFERENCES comparison_input (job_id, observation_id, plane_selector) ON DELETE CASCADE,
+    -- exactly one target: a fixed SOURCE or a moving-object TRACK, never
+    -- both (a moving object is not a fixed source; see section 8)
     CONSTRAINT ck_measurement_target
-        CHECK (num_nonnulls(source_id, track_id) >= 1),
+        CHECK (num_nonnulls(source_id, track_id) = 1),
     CONSTRAINT ck_measurement_method CHECK (method IN
         ('aperture', 'psf', 'forced_fixed', 'forced_track')),
     CONSTRAINT ck_measurement_forced_track_needs_track
         CHECK (method <> 'forced_track' OR track_id IS NOT NULL),
+    -- forced photometry at a fixed position belongs to a fixed source
+    CONSTRAINT ck_measurement_forced_fixed_needs_source
+        CHECK (method <> 'forced_fixed' OR source_id IS NOT NULL),
     CONSTRAINT ck_measurement_aperture
         CHECK (aperture_radius_pix IS NULL OR aperture_radius_pix > 0),
     CONSTRAINT ck_measurement_ra  CHECK (ra_deg >= 0 AND ra_deg < 360),
