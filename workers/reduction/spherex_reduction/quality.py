@@ -5,10 +5,9 @@ condition. The bit numbers are documented in the FLAGS header itself as
 ``MP_<NAME> = <bit>`` keywords, so they are read from each file rather than
 hard-coded. DR1 instead uses numbered ``MSKN####`` / ``MSKM####`` cards.
 
-Not every bit means "bad": ``MP_SOURCE`` marks a pixel on a known star and is
-set on about a fifth of an image. :data:`DEFAULT_REJECT` lists the bits that
-make a pixel unusable; any set bit the header does not document is also
-treated as unusable.
+The Classical V1 default keeps only the informational flags MP_SOURCE,
+MP_FULLSAMPLE and MP_DICHROIC. All other set bits, including MP_TRANSIENT
+and undocumented bits, make a pixel unusable.
 
 Variance, standard deviation and weight are kept distinct:
 
@@ -30,9 +29,7 @@ from dataclasses import dataclass
 import numpy as np
 from astropy.io import fits
 
-#: Bits that make a pixel unusable for science, by FLAGS header name.
-#: MP_SOURCE, MP_FULLSAMPLE and MP_DICHROIC are informational and kept.
-#: MP_TRANSIENT is rejected conservatively pending review (see task 9 findings).
+#: Known legacy reject names. The default policy uses INFORMATIONAL instead.
 DEFAULT_REJECT: frozenset[str] = frozenset(
     {
         "MP_TRANSIENT",
@@ -52,20 +49,7 @@ DEFAULT_REJECT: frozenset[str] = frozenset(
 )
 
 
-# DR1 adds documented artifact bits that should also be excluded.
-DR1_ARTIFACT_REJECT = frozenset(
-    {
-        "MP_CROSSTALK",
-        "MP_GHOST",
-        "MP_GHOST_FPA",
-        "MP_GHOST_EXT",
-        "MP_STREAK",
-        "MP_BLOOM",
-        "MP_SNOWBALL",
-        "MP_HALO",
-        "MP_SATELLITE_HALO",
-    }
-)
+INFORMATIONAL = frozenset({"MP_SOURCE", "MP_FULLSAMPLE", "MP_DICHROIC"})
 
 
 def flag_bits(header: fits.Header) -> dict[str, int]:
@@ -96,11 +80,11 @@ def _as_uint32(flags) -> np.ndarray:
 def reject_mask(flags, bits: dict[str, int], reject=None) -> np.ndarray:
     """Boolean array, True where a pixel must be rejected because of its flags.
 
-    A pixel is rejected if any bit named in ``reject`` is set, or any bit not
-    documented in ``bits`` is set.
+    By default, only flags in INFORMATIONAL are kept. An explicit ``reject``
+    selects documented names to reject. Undocumented set bits always reject.
     """
     if reject is None:
-        reject = (DEFAULT_REJECT | DR1_ARTIFACT_REJECT) & bits.keys()
+        reject = bits.keys() - INFORMATIONAL
     unknown = sorted(set(reject) - set(bits))
     if unknown:
         raise KeyError(f"reject names not in the FLAGS header: {unknown}")
@@ -136,8 +120,9 @@ def noise_arrays(image, variance, flags, bits: dict[str, int], reject=None):
     """Validate a pixel set and return its variance, sigma and weight.
 
     A pixel is valid only if its image value is finite, its variance is finite
-    and strictly positive, and its flags pass :func:`reject_mask`. Zero or
-    negative variance is invalid, never "no noise".
+    and strictly positive, and its flags pass :func:`reject_mask`. The default
+    keeps only informational flags. Pass ``reject`` to override the rejection
+    policy for documented bits.
     """
     image = np.asarray(image, dtype=float)
     var = np.asarray(variance, dtype=float)

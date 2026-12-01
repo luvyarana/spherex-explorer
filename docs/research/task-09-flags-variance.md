@@ -30,7 +30,7 @@ deviation `σ = √V` (same unit as `IMAGE`) and weight `w = 1/V`. The median
 
 | Bit | Header name | Header description | 1D2 pixels | 2D2 pixels | Default |
 | ---: | --- | --- | ---: | ---: | --- |
-| 0 | `MP_TRANSIENT` | Transient detected during SUR | 19,334 | 16,038 | Reject (under review) |
+| 0 | `MP_TRANSIENT` | Transient detected during SUR | 19,334 | 16,038 | Reject |
 | 1 | `MP_OVERFLOW` | Overflow detected during SUR | 279 | 332 | Reject |
 | 2 | `MP_SUR_ERROR` | Error in onboard processing | 12,843 | 11,016 | Reject |
 | 4 | `MP_PHANTOM` | Phantom pixel | 0 | 0 | Reject |
@@ -54,11 +54,12 @@ exposure and the signal is fitted to the ramp of samples.
   19.8% of pixels; rejecting it would remove every star, including targets.
 - **Any set bit the header does not document is rejected.** None occur in
   these files.
-- **`MP_TRANSIENT` is the open decision.** A transient (for example a cosmic
-  ray) seen during the ramp may already be handled by the ramp fit. Rejecting
-  it is the conservative default; 4,779 (1D2) and 3,657 (2D2) pixels, about
-  0.1%, are rejected by this bit alone. The policy is a parameter, so changing
-  it does not change the code.
+- **`MP_TRANSIENT` stays rejected for V1 (agreed with Sainy, 1 December).**
+  A transient (for example a cosmic ray) seen during the ramp may already be
+  handled by the ramp fit, but rejecting it is the safer choice. 4,779 (1D2)
+  and 3,657 (2D2) pixels, about 0.1%, are rejected by this bit alone; on
+  Sainy's DR1 Ophelia file, allowing it recovered no extra usable pixels. The
+  policy is a parameter, so changing it later does not change the code.
 
 ## Result
 
@@ -73,6 +74,20 @@ exposure and the signal is fitted to the ramp of samples.
 Every pixel with a missing value is already flagged in these files. The code
 still checks values directly, so a missing value cannot slip through if a
 future product flags it differently.
+
+## Agreed use of the kept bits
+
+Agreed with Sainy on 1 December for V1:
+
+| Bit | Source measurement (tasks 19, A17) | Sky or background estimation (task 10) |
+| --- | --- | --- |
+| `MP_SOURCE` | Keep: the pixel is on the source being measured | Exclude: a star would bias the sky level |
+| `MP_DICHROIC` | Keep, and carry it as a calibration warning | Keep, with the same warning |
+| `MP_FULLSAMPLE` | Keep | Keep |
+
+`noise_arrays` decides only whether a pixel is usable at all. Excluding
+`MP_SOURCE` from sky estimation is a second mask that the background step
+builds by excluding `MP_SOURCE` from the valid pixels.
 
 ## Invalid samples never become zero noise
 
@@ -92,13 +107,47 @@ input arrays are never modified.
 The functions take a FLAGS header and plain NumPy arrays, so they do not
 depend on how the file is read. Task 8's reader needs to supply `IMAGE`,
 `VARIANCE` and `FLAGS` with the same shape, and the FLAGS header (for the
-`MP_*` keywords). The l2b-v20 `PSF` cube and DR1 `EPSF` table difference
-found in Task 4 does not affect these three extensions.
+legacy `MP_*` keywords or DR1 `MSKN`/`MSKM` cards). The l2b-v20 `PSF` cube and DR1 `EPSF`
+table difference found in Task 4 does not affect these three extensions.
+
+## DR1 flag headers
+
+DR1 (l2b-v27) FLAGS headers document bits with `MSKN####` names and
+`MSKM####` masks. The parser supports both header formats and normalizes
+the DR1 names with the `MP_` prefix. The default keeps SOURCE, FULLSAMPLE
+and DICHROIC. It rejects every other documented flag and any undocumented
+set bit.
+
+The August 3 Ophelia D2 exposure (`2025W31_2A_0552_1`) had
+4,018,907 valid pixels out of 4,161,600 (96.57%).
+All 128 of its 128 pixels with nonfinite IMAGE or VARIANCE
+values carried a nonzero flag.
+
+| Bit | DR1 header name | Default |
+| ---: | --- | --- |
+| 0 | `TRANSIENT` | Reject |
+| 1 | `OVERFLOW` | Reject |
+| 2 | `SUR_ERROR` | Reject |
+| 6 | `NONFUNC` | Reject |
+| 7 | `DICHROIC` | Keep |
+| 9 | `MISSING_DATA` | Reject |
+| 10 | `HOT` | Reject |
+| 11 | `COLD` | Reject |
+| 12 | `FULLSAMPLE` | Keep |
+| 14 | `PHANMISS` | Reject |
+| 15 | `NONLINEAR` | Reject |
+| 17 | `PERSIST` | Reject |
+| 19 | `OUTLIER` | Reject |
+| 20 | `CROSSTALK` | Reject |
+| 21 | `SOURCE` | Keep |
+| 22 | `GHOST` | Reject |
+| 23 | `GHOST_FPA` | Reject |
+| 24 | `GHOST_EXT` | Reject |
+| 25 | `STREAK` | Reject |
+| 26 | `BLOOM` | Reject |
+| 27 | `SNOWBALL` | Reject |
+| 28 | `HALO` | Reject |
 
 ## Open points
 
-- Agree the default policy with Sainy, in particular `MP_TRANSIENT`.
-- Check the SPHEREx Explanatory Supplement's flag descriptions for any bit
-  whose header text is ambiguous.
-- Repeat the counts on a DR1 (l2b-v27) file; the bit map is expected to be the
-  same.
+- Check the SPHEREx Explanatory Supplement for flags with ambiguous header descriptions.

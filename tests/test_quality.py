@@ -14,6 +14,7 @@ from astropy.io.fits.verify import VerifyWarning
 
 from spherex_reduction.quality import (
     DEFAULT_REJECT,
+    INFORMATIONAL,
     bit_counts,
     flag_bits,
     noise_arrays,
@@ -148,7 +149,10 @@ SAMPLE = os.environ.get("SPHEREX_SAMPLE_FITS")
 def test_real_spherex_image():
     with fits.open(SAMPLE) as hdul:
         bits = flag_bits(hdul["FLAGS"].header)
-        assert bits
+        assert "MP_SOURCE" in bits
+        single_flags = np.array([1 << bit for bit in bits.values()], dtype=np.int64)
+        expected = [name not in INFORMATIONAL for name in bits]
+        assert reject_mask(single_flags, bits).tolist() == expected
         n = noise_arrays(hdul["IMAGE"].data, hdul["VARIANCE"].data, hdul["FLAGS"].data, bits)
     assert 0.9 < n.valid.mean() < 1.0  # most pixels usable, some rejected
     assert np.all(n.weight[~n.valid] == 0) and np.all(n.weight[n.valid] > 0)
@@ -164,6 +168,13 @@ def test_dr1_mask_cards_preserve_source_and_reject_artifacts():
     assert bits == {"MP_TRANSIENT": 0, "MP_SOURCE": 21, "MP_BLOOM": 26}
     flags = np.array([0, 1, 1 << 21, 1 << 26, 1 << 30])
     assert reject_mask(flags, bits).tolist() == [False, True, False, True, True]
+
+
+def test_unrecognized_documented_flag_is_rejected():
+    header = fits.Header({"MSKN0006": "NON_FUNC", "MSKM0006": 1 << 6})
+    bits = flag_bits(header)
+    assert bits == {"MP_NON_FUNC": 6}
+    assert reject_mask(np.array([0, 1 << 6]), bits).tolist() == [False, True]
 
 
 def test_dr1_flag_mask_must_agree_with_plane_number():
