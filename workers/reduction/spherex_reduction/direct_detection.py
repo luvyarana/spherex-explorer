@@ -14,6 +14,7 @@ class DirectDetection:
     peak_y: int
     peak_snr: float
     pixel_count: int
+    touches_edge: bool = False
 
 
 def detect_sources(
@@ -32,6 +33,7 @@ def detect_sources(
     np.divide(image.science, image.noise.sigma, out=snr, where=valid)
 
     labels, _ = ndimage.label(valid & (snr >= threshold), structure=np.ones((3, 3)))
+    height, width = valid.shape
     detections = []
     for label, region in enumerate(ndimage.find_objects(labels), start=1):
         yy, xx = np.nonzero(labels[region] == label)
@@ -41,6 +43,14 @@ def detect_sources(
         x = xx + region[1].start
         peak = int(np.argmax(snr[y, x]))
         detections.append(
-            DirectDetection(int(x[peak]), int(y[peak]), snr[y[peak], x[peak]], yy.size)
+            DirectDetection(
+                int(x[peak]),
+                int(y[peak]),
+                float(snr[y[peak], x[peak]]),
+                yy.size,
+                touches_edge=bool(
+                    np.any((x == 0) | (x == width - 1) | (y == 0) | (y == height - 1))
+                ),
+            )
         )
     return tuple(detections)

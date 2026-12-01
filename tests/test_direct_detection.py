@@ -21,3 +21,18 @@ def test_direct_detection_groups_positive_pixels_and_excludes_masked_peaks(scien
     assert (first.peak_x, first.peak_y, first.peak_snr, first.pixel_count) == (16, 16, 8, 3)
     assert (second.peak_x, second.peak_y, second.pixel_count) == (24, 23, 1)
     assert detect_sources(processed, threshold=5, min_pixels=2) == (first,)
+
+
+def test_edge_flag_checks_the_entire_group_not_only_the_peak(science_frame):
+    original = read_observation(science_frame().path)
+    science = np.full_like(original.science, 5)
+    science[0, 10] = 8
+    science[1, 10] = 10
+    science[15, 15] = 9
+
+    edge, interior = detect_sources(
+        preprocess_image(replace(original, science=science)), threshold=5
+    )
+    assert (edge.peak_x, edge.peak_y) == (10, 1)
+    assert edge.touches_edge
+    assert not interior.touches_edge
