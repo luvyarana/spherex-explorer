@@ -20,3 +20,34 @@ def test_archive_rejects_disallowed_urls(url):
 
 def test_archive_accepts_irsa_https():
     validate_archive_url("https://irsa.ipac.caltech.edu/data/file.fits")
+
+
+@pytest.mark.parametrize(
+    ("declared", "data", "expected"),
+    [
+        ("4", b"fits", None),
+        ("5", b"fits", "size limit"),
+        (None, b"fits!", "size limit"),
+        ("4", b"fit", "incomplete"),
+    ],
+)
+def test_bounded_download(monkeypatch, tmp_path, declared, data, expected):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from spherex_reduction import archive
+
+    response = BytesIO(data)
+    response.headers = {} if declared is None else {"Content-Length": declared}
+    opener = SimpleNamespace(open=lambda url, timeout: response)
+    monkeypatch.setattr(archive, "build_opener", lambda handler: opener)
+    destination = tmp_path / "product.fits"
+    url = "https://irsa.ipac.caltech.edu/data/file.fits"
+
+    if expected is None:
+        archive.download_product(url, destination, max_bytes=4)
+        assert destination.read_bytes() == data
+    else:
+        with pytest.raises(ValueError, match=expected):
+            archive.download_product(url, destination, max_bytes=4)
+        assert list(tmp_path.iterdir()) == []
