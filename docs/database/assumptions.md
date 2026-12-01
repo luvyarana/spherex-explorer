@@ -249,3 +249,16 @@ was already an extension name in the wrong case. Anything else (for example
    using the local pixel solid angle from the WCS.
 4. Done: `quality.py` has the named sky-estimation policy (decision 6,
    `sky_reject`, commit b7bcb7e).
+
+## Provisional Task 22 stellar proper-motion ceiling
+
+The default ceiling for stellar-rate compatibility is **11 arcseconds per
+Julian year** (about **0.00125 arcseconds per hour**). Barnard's Star has a
+reported proper motion of about 10.3 arcseconds per year, so a 10 arcseconds
+per year ceiling could put a known star above the threshold.
+[NASA Astrobiology](https://astrobiology.nasa.gov/news/barnards-star/)
+
+Task 22 compares the fitted speed minus three times the largest
+principal-axis rate uncertainty with this ceiling by default. The result
+is a review flag for rate compatibility. Callers may override the
+provisional ceiling.
