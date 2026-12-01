@@ -150,3 +150,13 @@ def test_passband_series_refuses_invalid_measured_flux(flux):
     )
     with pytest.raises(ValueError, match="finite flux"):
         assess_passband_series([point])
+
+
+def test_weighted_mean_uncertainty_matches_seeded_measurement_scatter():
+    rng = np.random.default_rng(22022)
+    sigma = np.array([0.5, 1.0, 1.5, 2.0, 0.7, 1.2])
+    samples = 10 + rng.normal(size=(2000, sigma.size)) * sigma
+    results = [assess_constant_flux(sample, sigma) for sample in samples]
+    pulls = [(result.mean_flux_ujy - 10) / result.mean_flux_uncertainty_ujy for result in results]
+    assert abs(np.mean(pulls)) < 0.08
+    assert np.std(pulls, ddof=1) == pytest.approx(1, abs=0.06)

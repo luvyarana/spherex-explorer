@@ -23,6 +23,23 @@ uncertainties, then applies the same minimum-epoch rule. Duplicate measured
 observations are rejected. The caller must supply one validated group;
 the helper does not establish passband compatibility.
 
+For an assembled A21 light curve:
+
+```python
+from spherex_reduction.variability import assess_passband_series
+
+for passband_key, points in light_curve.passbands.items():
+    result = assess_passband_series(points)
+    if result is None:
+        continue  # Too few usable epochs or an unrepresentable statistic.
+    print(passband_key, result.sample_count, result.mean_flux_ujy,
+          result.mean_flux_uncertainty_ujy, result.p_value)
+```
+
+Unassigned points are excluded from this loop. The result's sample count
+counts only the measured points actually included in the statistic.
+The original series retains its limits and gaps for display.
+
 ## Seeded verification
 
 Each simulated source has six independent epochs with uncertainties of
