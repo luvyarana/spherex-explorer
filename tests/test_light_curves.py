@@ -1,3 +1,8 @@
+import os
+from pathlib import Path
+
+import pytest
+from astropy.coordinates import SkyCoord
 from astropy.time import Time
 
 from spherex_reduction.light_curves import LightCurvePoint, LightCurveStatus, assemble_light_curve
@@ -29,7 +34,6 @@ def test_light_curve_keeps_bands_separate_and_preserves_gaps_and_limits():
 
 
 def test_fits_light_curve_preserves_measured_flux_and_gap_statuses(science_frame):
-    import pytest
 
     from spherex_reduction.fits_reader import read_observation
     from spherex_reduction.light_curves import measure_light_curve_point
@@ -65,3 +69,33 @@ def test_fits_light_curve_preserves_measured_flux_and_gap_statuses(science_frame
     with pytest.raises(ApertureError) as error:
         measure_light_curve_point(clean.path, center, **(options | {"radius": 5}))
     assert error.value.reason is ApertureReason.INVALID_INPUT
+
+
+def test_ophelia_epochs_keep_masked_gap_without_assuming_band_compatibility():
+    from spherex_reduction.light_curves import measure_light_curve_point
+
+    directory = os.environ.get("SPHEREX_OPHELIA_DR1_DIR")
+    if not directory:
+        pytest.skip("set SPHEREX_OPHELIA_DR1_DIR to the full-frame Ophelia pair")
+    points = [
+        measure_light_curve_point(
+            Path(directory) / filename,
+            SkyCoord(ra, dec, unit="deg"),
+            passband_key=None,
+            radius=2.5,
+            annulus=(5, 9),
+        )
+        for filename, ra, dec in (
+            ("level2_2025W31_1A_0538_4D2_spx_l2b-v27-2026-222.fits", 37.702383, 12.115169),
+            ("level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits", 38.222978, 12.247950),
+        )
+    ]
+    curve = assemble_light_curve(reversed(points))
+
+    assert curve.passbands == {}
+    masked, measured = curve.unassigned
+    assert masked.status is LightCurveStatus.MASKED
+    assert masked.flux_ujy is None
+    assert measured.status is LightCurveStatus.MEASURED
+    assert measured.flux_ujy == pytest.approx(6138.88, abs=0.05)
+    assert measured.wavelength_um == pytest.approx(1.28217232, abs=1e-7)
