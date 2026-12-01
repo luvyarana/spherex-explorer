@@ -228,3 +228,31 @@ def test_track_review_flags_out_of_window_motion_and_poor_fit():
     assert assess_track(track, max_reduced_chi2=4).flags == ()
     with pytest.raises(ValueError, match="finite and positive"):
         assess_track(track, max_reduced_chi2=float("nan"))
+
+
+def test_track_review_identifies_member_outliers_without_removing_links():
+    from dataclasses import replace
+
+    from spherex_reduction.track_quality import MemberDiagnostic, TrackQualityFlag, assess_track
+
+    [track] = associate(mover(CENTRE, 7, 90, [0, 2, 5])).tracks
+    first, middle, last = track.members
+    candidate = replace(track, members=(first, replace(middle, match_score=15), last))
+
+    review = assess_track(candidate, max_member_chi2=10)
+
+    assert review.flags == (TrackQualityFlag.MEMBER_OUTLIERS,)
+    assert review.member_outliers == (
+        MemberDiagnostic(middle.detection.key, middle.detection.archive_id, 15),
+    )
+    assert candidate.keys == track.keys
+
+
+def test_member_outlier_threshold_does_not_interpret_two_epoch_fit():
+    [track] = associate(mover(CENTRE, 7, 90, [0, 2])).tracks
+
+    from spherex_reduction.track_quality import TrackQualityFlag, assess_track
+
+    review = assess_track(track, max_member_chi2=1e-20)
+    assert review.flags == (TrackQualityFlag.PROVISIONAL,)
+    assert review.member_outliers == ()
