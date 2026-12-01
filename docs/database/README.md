@@ -248,6 +248,18 @@ Applied on top of v2. It implements decisions 1 to 5 and the track rule from [as
 | [test_schema_v21_upgrade.sql](test_schema_v21_upgrade.sql) | Upgrade test, run on an empty database from this folder. v2 rows that break each rule make the upgrade refuse and are named in the message. After the documented fixes, the upgrade succeeds and existing measurements keep their values |
 | [test_schema_v21_rollback.sql](test_schema_v21_rollback.sql) | Rollback refusal and restore test |
 
+### Schema v2.2
+
+Applied on top of v2.1. It stores footprints on the sphere (decision 8 in [assumptions.md](assumptions.md)): the outline vertices, the centre as a unit vector and the bounding-cap radius. SQL shortlists overlaps with `footprint_candidates()` and `footprint_candidate_pairs()`, and `footprint.py` decides them exactly. `sky_region` becomes optional and is retired later.
+
+| File | What it is |
+| --- | --- |
+| [schema_v22_additions.sql](schema_v22_additions.sql) | Upgrade from v2.1 to v2.2; existing footprints are kept and marked as needing regeneration |
+| [schema_v22_rollback.sql](schema_v22_rollback.sql) | Downgrade to v2.1; refuses while a footprint has no `sky_region` |
+| [test_schema_v22.sql](test_schema_v22.sql) | Tests for every v2.2 rule and both search functions, across RA 0 and at the poles |
+| [test_schema_v22_upgrade.sql](test_schema_v22_upgrade.sql) | Upgrade test, run on an empty database |
+| [test_schema_v22_rollback.sql](test_schema_v22_rollback.sql) | Rollback refusal and restore test |
+
 What v2 adds, with the tracker tasks that need it:
 
 | Change | Tasks |
