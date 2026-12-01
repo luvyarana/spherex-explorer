@@ -267,6 +267,13 @@ The fitted rate is 22.546″/h east and 5.889″/h north, for a speed of
 23.303″/h. The rate from the two tabulated MOST positions and times is
 23.280″/h, a 0.023″/h difference. The fit has two epochs and zero degrees of
 freedom, so it is provisional and cannot check linearity. This is
+also a descriptive comparison: the tabulated MOST positions refer to exposure
+start, about 57.56 seconds before each FITS midpoint used by the motion fit.
+The equal timing offsets preserve the pair's baseline but do not supply
+midpoint ephemerides. The position offsets and rate agreement therefore do
+not establish absolute astrometric accuracy.
+
+The check is
 prediction-seeded: the known ephemeris chooses the two detections. Integer
 peak pixels and the first group's unusable-pixel contact also prevent this
 from validating centroid precision or quality-filtered blind recovery. The
