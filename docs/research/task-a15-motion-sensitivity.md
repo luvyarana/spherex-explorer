@@ -1,8 +1,9 @@
 # A15: motion sensitivity validation
 
 **Status: catalog-level and independent-background two-epoch injection
-baselines are complete. Real-object recovery and calibrated centroid
-uncertainties remain open.** This report
+baselines, plus a prediction-seeded real-object feasibility check, are
+complete. Blind real-object recovery and calibrated centroid uncertainties
+remain open.** This report
 measures recovery and rate error across signal-to-noise ratio (SNR), observing baseline and
 end-to-end displacement. The reproducible simulation is
 `scripts/validate_motion_sensitivity.py`; its complete 36-cell output is
@@ -201,13 +202,11 @@ not establish a final sensitivity or acceptance threshold.
 
 The existing Task 22 report (`docs/research/task-22-motion.md`, “Ophelia
 full-frame diagnostic”) records that a prediction-seeded check on two full DR1
-D2 images did not produce a usable motion fit: both ePSF measurements were
-rejected for Photutils fit flags (1 and 8, with a convergence warning on the
-latter). I could not rerun that diagnostic in this environment because
-Photutils is unavailable and dependency setup could not reach the package
-server. No real-object rate or completeness is claimed. A clean multi-epoch
-Ophelia measurement or another moving-object field is still needed for a
-real-track check.
+D2 images had ePSF measurements rejected for Photutils fit flags (1 and 8,
+with a convergence warning on the latter). A separate direct-detection check
+below now recovers a prediction-seeded, two-epoch track without the ePSF fit.
+It does not replace a blind real-object search or provide calibrated
+positional uncertainty.
 
 The two cached Ophelia DR1 D2 exposures (`0538_4` and `0552_1`) have
 11.403 deg² of shared sky and midpoints 81.327 hours apart, measured from
@@ -215,6 +214,36 @@ their FITS headers with the A10 footprint code. They now support the
 independent-background two-epoch injection above. The other two cached DR1
 exposures cover M101 and have zero overlap with either Ophelia frame, so this
 cache has no third Ophelia epoch for testing the linear-motion residuals.
+
+### Prediction-seeded real-object track
+
+`scripts/validate_ophelia_direct_track.py` selects the nearest threshold-5
+direct-detection peak to each known MOST position in the full July 30 and
+August 3 frames, then passes those detections to the production Task 21
+association and Task 22 motion estimator. It finds one provisional track:
+
+| Epoch | Full-frame detections | Peak SNR | Offset from MOST | Peak-group note |
+| --- | ---: | ---: | ---: | --- |
+| July 30 `0538_4` | 24,304 | 58.1 | 0.404″ | touches an unusable pixel |
+| August 3 `0552_1` | 26,077 | 51.5 | 2.612″ | no unusable-pixel, overflow or edge contact |
+
+The fitted rate is 22.546″/h east and 5.889″/h north, for a speed of
+23.303″/h. The rate from the two tabulated MOST positions and times is
+23.280″/h, a 0.023″/h difference. The fit has two epochs and zero degrees of
+freedom, so it is provisional and cannot check linearity. This is
+prediction-seeded: the known ephemeris chooses the two detections. Integer
+peak pixels and the first group's unusable-pixel contact also prevent this
+from validating centroid precision or quality-filtered blind recovery. The
+reproducible JSON result is
+`docs/research/data/task-a15-ophelia-direct-track.json`.
+
+Reproduce it with the two full FITS files:
+
+```sh
+PYTHONPATH=workers/reduction python -m scripts.validate_ophelia_direct_track \
+  /path/to/0538_4D2.fits /path/to/0552_1D2.fits \
+  --output docs/research/data/task-a15-ophelia-direct-track.json
+```
 
 ## Limits and follow-up
 
@@ -225,14 +254,15 @@ cache has no third Ophelia epoch for testing the linear-motion residuals.
   correlations or source crowding.
 - The stationary-control scene has only four sources. Its candidate rate is a
   diagnostic, not a field false-discovery estimate.
-- The real-image injections use one image repeatedly, add no independent noise
-  and stop at direct peak detection. They do not validate real-image centroid
-  errors or complete end-to-end motion recovery.
+- The independent-image injections and Ophelia track use integer direct-
+  detection peaks, not Task 19 fitted centroids. They do not calibrate real
+  centroid errors. The synthetic injections reuse two backgrounds without
+  adding fresh noise; the real-object result is prediction-seeded.
 - Do not use these results to reject tracks or set a final operating limit.
-  Next validation should fit and associate the real-image injected detections,
-  use independent epoch backgrounds, and test stationary fields with
-  realistic source density. The seed-significance diagnostic is not yet run
-  in the production association implementation.
+  Remaining validation should test stationary fields with realistic source
+  density, obtain usable multi-epoch fitted centroids, and measure candidate
+  purity. The seed-significance diagnostic is not yet run in the production
+  association implementation.
 
 ## Reproduction
 
