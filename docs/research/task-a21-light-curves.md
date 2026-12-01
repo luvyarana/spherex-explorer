@@ -4,10 +4,16 @@
 FITS exposure. `assemble_light_curve` combines points for one source and sorts
 them by exposure midpoint, then archive ID and plane selector.
 
-A caller supplies a passband key only after validating compatibility. Equal
-known keys form one series. Without a key, the point remains visible in
-`unassigned`. Detector matches and embedded wavelength estimates alone do
-not establish passband compatibility.
+A caller can supply a validated passband key. Equal explicit keys form one
+series. For automatic grouping, supply the archive release to
+`measure_light_curve_point`. A21 also needs a known detector, product and
+pipeline versions, and local wavelength and bandwidth. Automatic groups
+use the shared A20 rule and require every pair in a group to be compatible.
+An epoch that fits several groups joins the first compatible group in
+chronological order. Group labels are local to the assembled curve.
+Gaps, upper limits and points without sufficient metadata stay unassigned
+unless the caller supplies an explicit key. Embedded spectral metadata
+retains the A20 preview response label.
 
 Masked and uncovered epochs stay visible without flux. Invalid input still
 raises an error. Upper-limit points retain the signed flux and matching
