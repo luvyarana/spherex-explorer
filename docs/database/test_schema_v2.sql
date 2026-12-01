@@ -19,10 +19,10 @@ END $$ LANGUAGE plpgsql;
 INSERT INTO spectral_band(band_name,wavelength_min_um,wavelength_max_um) VALUES ('V2B',2.0,2.4);
 INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri)
  SELECT x, (SELECT band_id FROM spectral_band WHERE band_name='V2B'), now(), 50, -10, 'spectral_image', '/d/'||x||'.fits'
- FROM unnest(ARRAY['V2_O1','V2_O2']) x;
+ FROM unnest(ARRAY['level2_V2_O1','level2_V2_O2']) x;
 CREATE TEMP TABLE ids AS SELECT
-  (SELECT observation_id FROM observation WHERE archive_id='V2_O1') AS o1,
-  (SELECT observation_id FROM observation WHERE archive_id='V2_O2') AS o2;
+  (SELECT observation_id FROM observation WHERE archive_id='level2_V2_O1') AS o1,
+  (SELECT observation_id FROM observation WHERE archive_id='level2_V2_O2') AS o2;
 INSERT INTO comparison_job(parameters) VALUES ('{"v2":1}');
 INSERT INTO comparison_job(parameters, job_type) VALUES ('{"v2":2}', 'measurement');
 ALTER TABLE ids ADD COLUMN j1 bigint, ADD COLUMN j2 bigint;
@@ -63,7 +63,7 @@ SELECT pg_temp.expect_fail('second succeeded job with same signature rejected', 
 SELECT pg_temp.expect_ok('ingest job with no inputs accepted', $$INSERT INTO comparison_job(job_type) VALUES ('ingest')$$);
 
 -- 3. observation manifest fields
-SELECT pg_temp.expect_ok('valid sha256, release and native time', $$UPDATE observation SET sha256=repeat('a',64), data_release='QR1', retrieved_at=now(), native_time='60500.25', native_time_scale='tdb' WHERE observation_id=pg_temp.v('o1')$$);
+SELECT pg_temp.expect_ok('valid sha256, release and native time', $$UPDATE observation SET sha256=repeat('a',64), data_release='qr1', retrieved_at=now(), native_time='60500.25', native_time_scale='tdb' WHERE observation_id=pg_temp.v('o1')$$);
 SELECT pg_temp.expect_fail('malformed sha256 rejected', $$UPDATE observation SET sha256='ABC' WHERE observation_id=pg_temp.v('o1')$$);
 SELECT pg_temp.expect_fail('native time without scale rejected', $$UPDATE observation SET native_time='60500.5', native_time_scale=NULL WHERE observation_id=pg_temp.v('o1')$$);
 

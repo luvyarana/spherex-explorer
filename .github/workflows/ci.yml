@@ -119,11 +119,17 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
           psql -X -v ON_ERROR_STOP=1 -f test_schema_v2.sql
 
-      - name: Check the v2 ER diagram and the live v2 database agree
-        run: python3 check_consistency.py --mmd SPHEREx_ER_v2.mmd
-
       - name: Run the v2 concurrency tests (two sessions at once)
         run: bash test_schema_v2_concurrency.sh
+
+      # Schema v2.1 part one, on the same filled database.
+      - name: Upgrade to v2.1 and run the v2.1 tests
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f schema_v21_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v21.sql
+
+      - name: Check the ER diagram (v2 + v2.1) and the live database agree
+        run: python3 check_consistency.py --mmd SPHEREx_ER_v2.mmd
 
       - name: Upgrade legacy v1 rows (failed jobs with no error text)
         env:
@@ -150,3 +156,21 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema.sql
           psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
           bash test_schema_v2_rollback_concurrency.sh
+
+      - name: Upgrade to v2.1 refuses rows that break its rules, then succeeds once fixed
+        env:
+          PGDATABASE: spherex_v21_upgrade_test
+        run: |
+          createdb spherex_v21_upgrade_test
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v21_upgrade.sql
+
+      - name: Roll back v2.1 to v2 and rerun the v2 tests
+        env:
+          PGDATABASE: spherex_v21_rollback_test
+        run: |
+          createdb spherex_v21_rollback_test
+          psql -X -v ON_ERROR_STOP=1 -f schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema_v21_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v21_rollback.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v2.sql

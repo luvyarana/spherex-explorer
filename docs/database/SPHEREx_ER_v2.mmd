@@ -1,5 +1,5 @@
 ---
-title: SPHEREx Explorer ER Diagram, schema v2 (schema.sql + schema_v2_additions.sql)
+title: SPHEREx Explorer ER Diagram, schema v2 + v2.1 part one (schema.sql + schema_v2_additions.sql + schema_v21_additions.sql)
 ---
 erDiagram
     SPECTRAL_BAND ||--o{ OBSERVATION : "classifies"
@@ -41,6 +41,7 @@ erDiagram
         timestamptz retrieved_at "v2"
         text native_time "v2, header value"
         text native_time_scale "v2"
+        uuid public_id UK "v2.1, API identifier"
     }
 
     SPATIAL_FOOTPRINT {
@@ -61,6 +62,7 @@ erDiagram
         uuid lease_token "v2, only while running"
         timestamptz lease_expires_at "v2"
         text execution_signature "v2, unique among succeeded jobs"
+        uuid public_id UK "v2.1, API identifier"
     }
 
     COMPARISON_INPUT {
@@ -79,6 +81,7 @@ erDiagram
         timestamptz created_at
         text plane_selector FK "v2, primary for job-level artifacts"
         text sha256 "v2"
+        uuid public_id UK "v2.1, API identifier"
     }
 
     DETECTION {
@@ -96,6 +99,7 @@ erDiagram
         double sigma_ra_arcsec "v2"
         double sigma_dec_arcsec "v2"
         double ra_dec_corr "v2"
+        uuid public_id UK "v2.1, API identifier"
     }
 
     CANDIDATE_TRACK {
@@ -108,6 +112,7 @@ erDiagram
         double motion_sigma_dec "v2"
         double fit_reduced_chi2 "v2"
         int quality_flags "v2"
+        uuid public_id UK "v2.1, API identifier"
     }
 
     TRACK_DETECTION {
@@ -115,6 +120,7 @@ erDiagram
         bigint detection_id PK, FK "composite PK part 2"
         double match_distance "arcsec, nullable"
         double match_score "chi-square, nullable"
+        bigint observation_id FK "v2.1, copy; UNIQUE with track_id"
     }
 
     CANDIDATE_REVIEW {
@@ -125,6 +131,7 @@ erDiagram
         text rationale
         text evidence_uri
         timestamptz reviewed_at "append-only table"
+        uuid public_id UK "v2.1, API identifier"
     }
 
     SOURCE {
@@ -132,6 +139,7 @@ erDiagram
         double ra_deg "fixed ICRS position"
         double dec_deg
         timestamptz created_at
+        uuid public_id UK "v2.1, API identifier"
     }
 
     DIFFERENCE_RESIDUAL {
@@ -169,7 +177,7 @@ erDiagram
         double ra_deg
         double dec_deg
         double aperture_radius_pix
-        double flux "signed"
+        double flux "signed; NULL unless measured (v2.1)"
         text flux_unit
         text uncertainty_status "measured or unavailable"
         double flux_uncertainty
@@ -179,4 +187,6 @@ erDiagram
         double effective_wavelength_um
         int quality_flags
         timestamptz created_at
+        text value_status "v2.1: measured, masked, no_coverage"
+        uuid public_id UK "v2.1, API identifier"
     }

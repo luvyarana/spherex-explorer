@@ -229,6 +229,25 @@ The v2 files add what the Final Classical V1 Tracker needs and the nine tables c
 | [test_schema_v2_concurrency.sh](test_schema_v2_concurrency.sh) | Two `psql` sessions at once: a residual insert and an artifact retype cannot both commit |
 | [test_schema_v2_rollback_concurrency.sh](test_schema_v2_rollback_concurrency.sh) | Two `psql` sessions at once: the rollback waits for writes in progress and still refuses when they add v2-only data; run on its own scratch database |
 
+### Schema v2.1
+
+Applied on top of v2. It implements decisions 1 to 5 and the track rule from [assumptions.md](assumptions.md):
+
+- a `value_status` that tells masked measurements apart from unknown and unavailable values;
+- `public_id` UUIDs for the API;
+- a format check on `plane_selector`;
+- at most one detection per observation in a track;
+- flux in µJy;
+- `archive_id` and `data_release` in the IRSA formats.
+
+| File | What it is |
+| --- | --- |
+| [schema_v21_additions.sql](schema_v21_additions.sql) | Upgrade from v2 to v2.1. It first checks every existing row and refuses, listing each problem, if any breaks a v2.1 rule; [assumptions.md](assumptions.md) says how to fix each kind |
+| [schema_v21_rollback.sql](schema_v21_rollback.sql) | Downgrade to v2; refuses while masked or no-coverage measurements exist |
+| [test_schema_v21.sql](test_schema_v21.sql) | Tests for every v2.1 rule |
+| [test_schema_v21_upgrade.sql](test_schema_v21_upgrade.sql) | Upgrade test, run on an empty database from this folder. v2 rows that break each rule make the upgrade refuse and are named in the message. After the documented fixes, the upgrade succeeds and existing measurements keep their values |
+| [test_schema_v21_rollback.sql](test_schema_v21_rollback.sql) | Rollback refusal and restore test |
+
 What v2 adds, with the tracker tasks that need it:
 
 | Change | Tasks |
