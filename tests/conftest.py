@@ -19,7 +19,7 @@ class ScienceFrame:
 def science_frame(tmp_path):
     """Build a small Level 2 FITS frame with reproducible background noise."""
 
-    def build(name="frame", *, seed=42, midpoint="2025-08-03T06:28:00"):
+    def build(name="frame", *, seed=42, midpoint="2025-08-03T06:28:00", omit=()):
         shape = (32, 32)
         science = np.random.default_rng(seed).normal(5, 0.5, size=shape)
         wcs = WCS(naxis=2)
@@ -33,14 +33,14 @@ def science_frame(tmp_path):
         header["TIMESYS"] = "UTC"
         header["BUNIT"] = "MJy/sr"
         path = tmp_path / f"{name}.fits"
-        fits.HDUList(
-            [
-                fits.PrimaryHDU(),
-                fits.ImageHDU(science, header=header, name="IMAGE"),
-                fits.ImageHDU(np.full(shape, 0.25), name="VARIANCE"),
-                fits.ImageHDU(np.zeros(shape, dtype=np.int32), name="FLAGS"),
-            ]
-        ).writeto(path)
+        planes = (
+            fits.ImageHDU(science, header=header, name="IMAGE"),
+            fits.ImageHDU(np.full(shape, 0.25), name="VARIANCE"),
+            fits.ImageHDU(np.zeros(shape, dtype=np.int32), name="FLAGS"),
+        )
+        fits.HDUList([fits.PrimaryHDU(), *(hdu for hdu in planes if hdu.name not in omit)]).writeto(
+            path
+        )
         return ScienceFrame(path, science)
 
     return build

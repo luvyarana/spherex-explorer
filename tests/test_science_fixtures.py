@@ -14,3 +14,13 @@ def test_seeded_fits_reproduces_science_and_ancillary_arrays(science_frame):
     assert not np.array_equal(first.science, different.science)
     np.testing.assert_array_equal(read_first.variance, 0.25)
     np.testing.assert_array_equal(read_first.flags, 0)
+
+
+def test_missing_ancillary_planes_remain_missing(science_frame):
+    frame = science_frame(omit=("VARIANCE", "FLAGS"))
+    observation = read_observation(frame.path)
+    np.testing.assert_array_equal(observation.science, frame.science)
+    assert observation.variance is None
+    assert observation.flags is None
+    assert observation.variance_header is None
+    assert observation.flags_header is None
