@@ -6,7 +6,7 @@ import numpy as np
 from astropy import units as u
 
 from spherex_reduction.fits_reader import FitsObservation
-from spherex_reduction.quality import NoiseArrays, flag_bits, noise_arrays
+from spherex_reduction.quality import NoiseArrays, flag_bits, noise_arrays, sky_reject
 
 
 @dataclass(frozen=True)
@@ -37,14 +37,11 @@ def preprocess_image(observation: FitsObservation) -> PreprocessedImage:
     bits = flag_bits(observation.flags_header)
     if "MP_SOURCE" not in bits:
         raise ValueError("The FLAGS header must identify the known-source bit.")
-    noise = noise_arrays(
-        observation.science,
-        observation.variance * variance_unit.to(unit**2),
-        observation.flags,
-        bits,
-    )
-    source_mask = (observation.flags & (1 << bits["MP_SOURCE"])) != 0
-    sky = noise.valid & ~source_mask
+    variance = observation.variance * variance_unit.to(unit**2)
+    noise = noise_arrays(observation.science, variance, observation.flags, bits)
+    sky = noise_arrays(
+        observation.science, variance, observation.flags, bits, reject=sky_reject(bits)
+    ).valid
     count = int(np.count_nonzero(sky))
     if count == 0:
         raise ValueError("No usable source-free pixels for background estimation.")
