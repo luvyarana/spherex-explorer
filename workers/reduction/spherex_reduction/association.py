@@ -36,8 +36,14 @@ from itertools import combinations
 
 import numpy as np
 
-from .epoch_detections import ARCSEC_PER_RAD, EpochDetection, _local_frame
-from .footprint import unit_vectors
+from .epoch_detections import EpochDetection
+from .motion_fit import (
+    TangentPlane,
+    elapsed_hours,
+    fit_constant_velocity,
+    offset_chi_squared,
+    predict_position,
+)
 
 #: 3 sigma for one degree of freedom per axis pair (2-D chi-square, ~99%).
 STATIONARY_CHI2 = 11.8
@@ -89,51 +95,10 @@ class AssociationResult:
     rejected_rate_pairs: int
 
 
-class _Plane:
-    """Gnomonic coordinates (arcsec, east and north) around one sky position."""
-
-    def __init__(self, ra: float, dec: float) -> None:
-        self.centre = unit_vectors(ra, dec)
-        self.east, self.north = _local_frame(self.centre)
-
-    def xy(self, d: EpochDetection) -> np.ndarray:
-        v = unit_vectors(d.ra_deg, d.dec_deg)
-        w = v @ self.centre
-        return np.array([v @ self.east, v @ self.north]) / w * ARCSEC_PER_RAD
-
-
-def _hours(d: EpochDetection, t0: EpochDetection) -> float:
-    return (d.observation_time - t0.observation_time).to_value("hour")
-
-
-def _chi2(offset: np.ndarray, cov: np.ndarray) -> float:
-    return float(offset @ np.linalg.solve(cov, offset))
-
-
-def _fit(plane: _Plane, members: list[EpochDetection], t0: EpochDetection):
-    """Weighted least squares for p(t) = p0 + v t; returns p0, v, covariance of (p0, v)."""
-    a_rows, b_rows, w_blocks = [], [], []
-    for d in members:
-        t = _hours(d, t0)
-        a_rows.append(np.array([[1, 0, t, 0], [0, 1, 0, t]], dtype=float))
-        b_rows.append(plane.xy(d))
-        w_blocks.append(np.linalg.inv(d.sky_covariance_arcsec2))
-    normal = sum(a.T @ w @ a for a, w in zip(a_rows, w_blocks, strict=True))
-    rhs = sum(a.T @ w @ b for a, w, b in zip(a_rows, w_blocks, b_rows, strict=True))
-    params_cov = np.linalg.inv(normal)
-    params = params_cov @ rhs
-    return params[:2], params[2:], params_cov
-
-
-def _predict(params, params_cov, t: float) -> tuple[np.ndarray, np.ndarray]:
-    a = np.array([[1, 0, t, 0], [0, 1, 0, t]], dtype=float)
-    return a @ np.concatenate(params), a @ params_cov @ a.T
-
-
 def _offset_chi2(a: EpochDetection, b: EpochDetection) -> tuple[np.ndarray, float]:
-    plane = _Plane(a.ra_deg, a.dec_deg)
+    plane = TangentPlane(a.ra_deg, a.dec_deg)
     offset = plane.xy(b) - plane.xy(a)
-    return offset, _chi2(offset, a.sky_covariance_arcsec2 + b.sky_covariance_arcsec2)
+    return offset, offset_chi_squared(offset, a.sky_covariance_arcsec2 + b.sky_covariance_arcsec2)
 
 
 def associate(
@@ -178,7 +143,7 @@ def associate(
         if a.key in fixed or b.key in fixed:
             continue
         offset, _ = _offset_chi2(a, b)
-        hours = abs(_hours(b, a))
+        hours = abs(elapsed_hours(b, a))
         if hours == 0 or not rates.allows(float(np.hypot(*offset)) / hours):
             rejected += 1
             continue
@@ -195,19 +160,21 @@ def associate(
 
 
 def _extend(a, b, epochs, order, times, rates: RateWindow) -> TrackCandidate | None:
-    plane = _Plane(a.ra_deg, a.dec_deg)
+    plane = TangentPlane(a.ra_deg, a.dec_deg)
     members = [a, b]
     alternatives: dict[str, tuple[str, ...]] = {}
     missing: list[str] = []
     for epoch in order:
         if epoch in (a.archive_id, b.archive_id):
             continue
-        p0, v, params_cov = _fit(plane, members, a)
-        t = _hours(times[epoch], a)
-        predicted, predicted_cov = _predict((p0, v), params_cov, t)
+        p0, v, params_cov = fit_constant_velocity(plane, members, a)
+        t = elapsed_hours(times[epoch], a)
+        predicted, predicted_cov = predict_position((p0, v), params_cov, t)
         scored = []
         for d in epochs[epoch]:
-            chi2 = _chi2(plane.xy(d) - predicted, d.sky_covariance_arcsec2 + predicted_cov)
+            chi2 = offset_chi_squared(
+                plane.xy(d) - predicted, d.sky_covariance_arcsec2 + predicted_cov
+            )
             if chi2 <= GATE_CHI2:
                 scored.append((chi2, d.key, d))
         if not scored:
@@ -218,15 +185,15 @@ def _extend(a, b, epochs, order, times, rates: RateWindow) -> TrackCandidate | N
         alternatives[epoch] = tuple(s[1] for s in scored[1:])
 
     members.sort(key=lambda d: (d.observation_time.mjd, d.archive_id))
-    p0, v, _ = _fit(plane, members, a)
+    p0, v, _ = fit_constant_velocity(plane, members, a)
     rate = float(np.hypot(*v))
     if not rates.allows(rate):
         return None
     scored_members = []
     total = 0.0
     for d in members:
-        model = p0 + v * _hours(d, a)
-        chi2 = _chi2(plane.xy(d) - model, d.sky_covariance_arcsec2)
+        model = p0 + v * elapsed_hours(d, a)
+        chi2 = offset_chi_squared(plane.xy(d) - model, d.sky_covariance_arcsec2)
         scored_members.append(Member(d, chi2))
         total += chi2
     dof = 2 * len(members) - 4

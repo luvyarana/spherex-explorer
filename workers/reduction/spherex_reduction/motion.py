@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .association import TrackCandidate, _chi2, _fit, _hours, _Plane
+from .association import TrackCandidate
+from .motion_fit import TangentPlane, elapsed_hours, fit_constant_velocity, offset_chi_squared
 
 
 @dataclass(frozen=True)
@@ -34,15 +35,15 @@ def estimate_motion(track: TrackCandidate, *, max_span_hours: float) -> MotionEs
     if len(detections) < 2:
         raise ValueError("Motion requires at least two detections.")
     origin = min(detections, key=lambda detection: detection.observation_time)
-    times = np.array([_hours(detection, origin) for detection in detections])
+    times = np.array([elapsed_hours(detection, origin) for detection in detections])
     if not np.isfinite(times).all() or not 0 < times.max() <= max_span_hours:
         raise ValueError("Track time span is outside the validated motion range.")
-    plane = _Plane(origin.ra_deg, origin.dec_deg)
-    intercept, velocity, covariance = _fit(plane, detections, origin)
+    plane = TangentPlane(origin.ra_deg, origin.dec_deg)
+    intercept, velocity, covariance = fit_constant_velocity(plane, detections, origin)
     residuals = np.array([plane.xy(detection) for detection in detections])
     residuals -= intercept + times[:, None] * velocity
     chi2 = sum(
-        _chi2(offset, detection.sky_covariance_arcsec2)
+        offset_chi_squared(offset, detection.sky_covariance_arcsec2)
         for offset, detection in zip(residuals, detections, strict=True)
     )
     return MotionEstimate(
