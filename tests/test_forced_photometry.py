@@ -1,4 +1,5 @@
 from dataclasses import replace
+from math import isfinite
 
 import pytest
 from astropy import units as u
@@ -55,3 +56,19 @@ def test_fixed_position_measures_seeded_fits_and_attaches_limit(low_signal_frame
     assert result.upper_limit.flux_ujy == pytest.approx(
         max(0, plain.aperture.flux_ujy) + 3 * plain.aperture.independent_pixel_uncertainty_ujy
     )
+
+
+def test_missing_variance_preserves_flux_without_reporting_limit(science_frame):
+    from spherex_reduction.fits_reader import read_observation
+    from spherex_reduction.forced_photometry import measure_fixed_position
+    from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
+
+    frame = science_frame(omit=("VARIANCE",))
+    header = read_observation(frame.path).science_header
+    position = pixel_to_sky(celestial_wcs(header), 16, 16)
+
+    result = measure_fixed_position(frame.path, position, radius=2, annulus=(4, 6), limit_sigma=3)
+
+    assert isfinite(result.aperture.flux_ujy)
+    assert result.aperture.independent_pixel_uncertainty_ujy is None
+    assert result.upper_limit is None
