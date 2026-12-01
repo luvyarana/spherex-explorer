@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from astropy import units as u
 from astropy.io import fits
 from astropy.wcs import WCS
 
@@ -74,3 +75,20 @@ def blended_sources_frame(science_frame):
     second = inject_epoch(frame.path, pixel_to_sky(wcs, 17, 16), 9)
     blended = first.science + (second.science - frame.science)
     return frame, blended, (first, second)
+
+
+@pytest.fixture
+def irregular_motion_frames(science_frame):
+    """Inject a known sky trajectory into seeded frames at days 0, 1 and 4."""
+    origin = None
+    epochs = []
+    for day in (0, 1, 4):
+        frame = science_frame(
+            f"motion-{day}", seed=42 + day, midpoint=f"2025-08-{day + 1:02d}T06:28:00"
+        )
+        wcs = celestial_wcs(fits.getheader(frame.path, "IMAGE"))
+        if origin is None:
+            origin = pixel_to_sky(wcs, 15.5, 15.5)
+        sky = origin.spherical_offsets_by(day * u.arcsec, -2 * day * u.arcsec)
+        epochs.append((frame, inject_epoch(frame.path, sky, 18)))
+    return tuple(epochs)

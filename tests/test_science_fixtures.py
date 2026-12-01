@@ -1,4 +1,5 @@
 import numpy as np
+from astropy import units as u
 
 from spherex_reduction.fits_reader import read_observation
 from spherex_reduction.quality import flag_bits, noise_arrays
@@ -50,3 +51,12 @@ def test_blend_preserves_both_source_truth_records(blended_sources_frame):
     np.testing.assert_allclose(second.x - first.x, 2)
     assert first.science[16, 16] > frame.science[16, 16]
     assert second.science[16, 16] > frame.science[16, 16]
+
+
+def test_irregular_motion_fixture_has_expected_times_and_offsets(irregular_motion_frames):
+    _, first = irregular_motion_frames[0]
+    for day, (frame, truth) in zip((0, 1, 4), irregular_motion_frames, strict=True):
+        np.testing.assert_allclose((truth.midpoint - first.midpoint).to_value(u.day), day)
+        east, north = first.sky.spherical_offsets_to(truth.sky)
+        np.testing.assert_allclose([east.arcsec, north.arcsec], [day, -2 * day], atol=1e-8)
+        np.testing.assert_allclose((truth.science - frame.science).sum(), 18)
