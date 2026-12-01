@@ -79,12 +79,15 @@ with realistic source density and real-image injections are assessed.
 
 ## Real-data feasibility
 
-The existing prediction-seeded Ophelia diagnostic on two full DR1 D2 images
-did not produce a usable motion fit: both ePSF measurements were rejected for
-Photutils fit flags (1 and 8, with a convergence warning on the latter). No
-real-object rate or completeness is claimed. A clean multi-epoch Ophelia
-measurement or another moving-object field is still needed for a real-track
-check.
+The existing Task 22 report (`docs/research/task-22-motion.md`, “Ophelia
+full-frame diagnostic”) records that a prediction-seeded check on two full DR1
+D2 images did not produce a usable motion fit: both ePSF measurements were
+rejected for Photutils fit flags (1 and 8, with a convergence warning on the
+latter). I could not rerun that diagnostic in this environment because
+Photutils is unavailable and dependency setup could not reach the package
+server. No real-object rate or completeness is claimed. A clean multi-epoch
+Ophelia measurement or another moving-object field is still needed for a
+real-track check.
 
 ## Limits and follow-up
 
