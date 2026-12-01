@@ -39,33 +39,107 @@ to check).
 | PSF extension | **Verified** | l2b-v20 has a `PSF` image cube; DR1 has an `EPSF` table | Photometry (task 19, A17) must support both or require DR1 |
 | Release in the file | **Verified** | Pipeline version appears only in the file name; `VERSION` in the primary header is the software version (for example `6.4+psffix1`) | v2 `observation.data_release` must come from the file name or archive path |
 
-## Rules the database does not enforce
+## Rules the database does not enforce, and how each is handled
 
-These are checked by application code or audit queries in `schema.sql` and
-the v2 additions, not by constraints.
+Decided by Luvya on 1 December 2026. "SQL" means a constraint will be added in
+the follow-up migration planned after PR #2 merges (called v2.1 below);
+"Application" means code in the named task enforces it and an audit query
+checks it.
 
-| Rule | Enforced by |
-| --- | --- |
-| A comparison job has at least 2 inputs, numbered 1 to n | Application; audit query |
-| Inputs of one job are spectrally compatible (same band **and** compatible local wavelength) | Suitability gate (tracker A1); audit query checks band only |
-| A track has at least 2 detections, at most one per observation | Application (task 21); audit queries |
-| `candidate_track.candidate_status` matches the latest `candidate_review` | Application (A16) |
-| `execution_signature` is the hash of ordered input checksums, parameters, access scope and pipeline version | Application (A27) |
-| A `running` job's lease has not expired | Worker reclaim (A24); audit query |
-| Detections found on a reprojected grid are mapped back to the native grid before storing | Application (A4 above) |
-
-Decided and now enforced in SQL (PR #2): a residual and its supporting
-detections belong to one job; a residual sits on a difference or
-significance artifact; a measurement's `detection_id` is a detection on the
-same observation and plane.
-
-## Open decisions
-
-| Question | Why it matters | Owner or task |
+| Rule | Decision | Why |
 | --- | --- | --- |
-| Format of `archive_id` (full product name, as proposed under A2) | Uniqueness across detectors and releases | A5 ingest (Sainy) |
-| Unit of v1 `detection.flux` | The image is surface brightness (MJy/sr); a flux needs a pixel solid angle, as in Sainy's [A9 example](../research/task-a9-calibrated-measurement.md). v2 `source_measurement` stores `flux_unit` explicitly; `detection.flux` has no unit column | Tasks 19 and A12 |
-| How to mark a value as "masked" | Task 7 asks for fixtures that tell unknown, masked and unavailable values apart. Unknown is NULL and unavailable is `uncertainty_status = 'unavailable'`, but no column says "masked by quality flags" | Schema change after PR #2 merges |
-| Opaque API identifiers | Task 29 requires opaque API ID round trips; the database uses integer identity keys | Tasks 29 and 30 |
-| Plane selectors other than `primary` | No current product needs one; the format for multi-plane products is undefined | Revisit if a new product family is added |
-| Which flags exclude a pixel from sky estimation | Agreed: rejected bits plus `MP_SOURCE`; not yet coded in the background step | Task 10 (Sainy) |
+| A track holds at most one detection per observation | **SQL (v2.1):** `track_detection` gains `observation_id`, a composite foreign key to `detection (detection_id, observation_id)` keeps it correct, and `UNIQUE (track_id, observation_id)` forbids a second detection from the same image | Same technique as the residual and measurement links in PR #2; safe under concurrent writes, unlike a trigger |
+| A comparison job has at least 2 inputs, numbered 1 to n | **Application** (job submission, task 30) plus the audit query | A count cannot be a plain constraint, and jobs are built row by row; a commit-time trigger would add locking for little gain |
+| A track has at least 2 detections | **Application** (task 21) plus the audit query | Same reason; a track is built up detection by detection |
+| Inputs of one job are spectrally compatible | **Application:** the suitability gate (tracker A1) compares local wavelength from `WCS-WAVE` at the target; the audit query keeps the coarse band check | Local wavelength is in the FITS file, not the database |
+| `candidate_status` matches the latest review | **Application** (A16): the review row and the status change are written in one transaction | Keeps the v1 table; one transaction makes them change together |
+| `execution_signature` content | **Application** (A27): SHA-256 of the ordered input `sha256` values, the normalized parameters, the access scope and the pipeline version | Only the worker knows all four |
+| A `running` job's lease has not expired | **Application** (A24 reclaim) plus the audit query | Time-based; a constraint cannot watch the clock |
+| Detections are stored on the native grid | **Application** (A4) | The mapping needs the WCS |
+
+Already enforced in SQL by PR #2: a residual and its supporting detections
+belong to one job; a residual sits on a difference or significance
+artifact; a measurement's `detection_id` is a detection on the same
+observation and plane.
+
+## Decisions on the open questions
+
+Decided by Luvya on 1 December 2026. Items marked "Sainy to confirm" touch
+her tasks.
+
+### 1. `archive_id` is the full product name (Sainy to confirm, A5)
+
+`archive_id` is the IRSA product file name without `.fits`, for example
+`level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225`. It names the exposure,
+the detector and the pipeline version, so it is unique where `OBSID` is not,
+and it stays the same wherever the file is stored. `fits_uri` remains the
+local path. Ingest (A5) also fills `data_release` (from the archive path,
+for example `dr1`) and `sha256`.
+
+### 2. Flux is stored in microjanskys
+
+The image is surface brightness (MJy/sr). A flux is the background-
+subtracted sum over an aperture times the local pixel solid angle from the
+WCS, as in Sainy's [A9 example](../research/task-a9-calibrated-measurement.md).
+To keep fluxes comparable across detectors and dates:
+
+- `detection.flux` and `detection.flux_uncertainty` are in **µJy**. Detection
+  code (tasks 19, A12) converts before storing.
+- `source_measurement.flux_unit` is limited to `'uJy'` in v2.1 (the column
+  stays, so a new unit can be added deliberately later).
+
+### 3. "Masked" gets its own state
+
+Task 7 asks for fixtures that tell unknown, masked and unavailable values
+apart. The three states will be:
+
+| State | Meaning | How it is stored |
+| --- | --- | --- |
+| Unknown | Not computed yet | `NULL` in a nullable result column (for example `detection.ra_deg` before the WCS step) |
+| Masked | Could not be measured because quality flags rejected the pixels | **v2.1:** `source_measurement.value_status = 'masked'`, with `flux` and its uncertainty `NULL` |
+| Unavailable | Measured, but the product gives no usable uncertainty | `uncertainty_status = 'unavailable'` (already in v2) |
+
+`value_status` takes `'measured'`, `'masked'` or `'no_coverage'` (the
+position is off the image), defaults to `'measured'`, and `flux` becomes
+nullable only for the two non-measured states. A masked measurement is
+still a row, so a light curve shows the gap explicitly (tracker A21: gaps
+remain unfilled).
+
+### 4. The API exposes UUIDs, not row numbers
+
+In v2.1, every table the API exposes (observation, comparison job,
+artifact, detection, track, review, source, measurement) gains
+`public_id uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE`. The API reads
+and returns only `public_id`; integer keys stay internal. UUIDs are opaque
+and cannot be guessed by counting, which helps access control (A29).
+`gen_random_uuid()` is built into PostgreSQL 13 and later, so the "no
+extensions" rule still holds.
+
+### 5. Plane selectors name a FITS extension
+
+`'primary'` keeps meaning "the product's single science plane" (`IMAGE` for
+SPHEREx Level 2). Any other selector is the extension name, optionally with
+a zero-based slice index: `IMAGE`, `IMAGE[2]`. v2.1 adds a check
+`plane_selector ~ '^(primary|[A-Z][A-Z0-9_-]*(\[[0-9]+\])?)$'`.
+
+### 6. Sky estimation masks rejected bits plus `MP_SOURCE` (agreed)
+
+Agreed with Sainy on 1 December. Task 9's `quality.py` will expose this as
+a named policy so task 10 uses the same list instead of its own flag checks.
+
+### 7. `match_score` is a chi-square (A9)
+
+`track_detection.match_score` is the χ² of the detection's offset from the
+track fit, weighted by the combined position uncertainties. It depends on
+the uncertainties as well as the distance, so it is not a function of
+`match_distance` alone, and A9 holds. Defined in task 21.
+
+## What happens next
+
+1. Sainy confirms decisions 1 and 2 (they shape her ingest and photometry
+   code).
+2. After PR #2 merges, one migration (v2.1) adds: `track_detection.observation_id`
+   with its unique key, `value_status` and nullable flux on
+   `source_measurement`, the `flux_unit` limit, `public_id` columns and the
+   plane-selector check, with tests and rollback, as for v2.
+3. `quality.py` gains the named sky-estimation policy (decision 6).
