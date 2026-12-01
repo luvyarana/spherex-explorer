@@ -53,3 +53,36 @@ def test_two_epoch_injection_recovers_flux_and_sky_motion(tmp_path, second_point
     east, north = recovered[0].spherical_offsets_to(recovered[1])
     assert east.to_value(u.arcsec) == pytest.approx(12, abs=0.006)
     assert north.to_value(u.arcsec) == pytest.approx(-6, abs=0.006)
+
+
+@pytest.fixture
+def injection_frame():
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    wcs.wcs.crval = [120, 30]
+    wcs.wcs.crpix = [17, 17]
+    wcs.wcs.cdelt = [-6 / 3600, 6 / 3600]
+    wcs.wcs.radesys = "ICRS"
+    return wcs, np.zeros((32, 32))
+
+
+def write_epoch(path, wcs, image, midpoint="2025-08-01T00:00:00"):
+    header = wcs.to_header()
+    header["DATE-AVG"] = midpoint
+    header["TIMESYS"] = "UTC"
+    fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(image, header=header, name="IMAGE")]).writeto(
+        path
+    )
+
+
+def test_stamp_must_fit_at_image_edge(tmp_path, injection_frame):
+    wcs, image = injection_frame
+    path = tmp_path / "edge.fits"
+    write_epoch(path, wcs, image)
+
+    with pytest.raises(ValueError, match="stamp extends beyond the image"):
+        inject_epoch(path, pixel_to_sky(wcs, 5, 16), 80)
+
+    result = inject_epoch(path, pixel_to_sky(wcs, 6, 16), 80)
+    assert result.science.sum() == pytest.approx(80)
+    assert result.science[:, 0].sum() > 0
