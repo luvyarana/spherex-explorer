@@ -31,3 +31,15 @@ uses a lower association floor explicitly and high-precision synthetic
 positions to exercise this path. Stationary rejection still applies.
 The fixture does not establish sensitivity to stellar proper motion in
 real SPHEREx short arcs.
+
+## Ophelia full-frame diagnostic
+
+Run `scripts/check_ophelia_motion.py` with the two full DR1 D2 files listed
+in the Task 6 report. It seeds Task 19 centroids from the tabulated MOST
+positions, then requires clean fits with usable uncertainties before
+association and motion estimation. It uses FITS exposure midpoints.
+
+The July 30 fit returned Photutils flag 1 and the August 3 fit returned
+flag 8 with a convergence warning. The diagnostic rejected both fits and
+did not report a rate. This is a prediction-seeded feasibility check.
+It leaves blind association and the real-data operating range open.
