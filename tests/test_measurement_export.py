@@ -5,15 +5,17 @@ SPHEREX_TEST_DATABASE_URL points to a disposable v2.2 database and asyncpg is
 installed (see a2-persistence-contract.md).
 """
 
+import asyncio
 import hashlib
 import json
+import os
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
 
 import numpy as np
 import pytest
 
-from spherex_reduction.api_store import InputFile
+from spherex_reduction.api_store import InputFile, NotResolvable, UnknownKind
 from spherex_reduction.measurement_export import (
     COLUMN_NAMES,
     COLUMNS,
@@ -22,6 +24,7 @@ from spherex_reduction.measurement_export import (
     MANIFEST_NAME,
     ExportJob,
     ExportMismatch,
+    export_measurements,
     read_export,
     write_export,
 )
@@ -164,3 +167,144 @@ def test_rows_must_carry_every_column(tmp_path):
 def test_every_column_has_a_known_type():
     assert {c.type for c in COLUMNS} <= {"uuid", "text", "time", "float", "int", "bool"}
     assert len(set(COLUMN_NAMES)) == len(COLUMN_NAMES)
+
+
+DSN = os.environ.get("SPHEREX_TEST_DATABASE_URL")
+
+
+@pytest.mark.skipif(not DSN, reason="set SPHEREX_TEST_DATABASE_URL to a disposable v2.2 database")
+def test_export_matches_stored_records_against_postgres(tmp_path):
+    asyncpg = pytest.importorskip("asyncpg")
+    tag = uuid.uuid4().hex[:8]
+
+    async def run():
+        db = await asyncpg.connect(DSN)
+        try:
+            ids = await _scene(db, tag)
+            source = await db.fetchval(
+                "SELECT public_id FROM source WHERE source_id = $1", ids["source"]
+            )
+            manifest = await export_measurements(db, "source", str(source), tmp_path)
+            _, rows = read_export(tmp_path)
+
+            # values, flags, units and statuses are the stored ones, in time order
+            stored = await db.fetch(
+                "SELECT m.public_id, m.value_status, m.flux, m.flux_uncertainty, m.flux_unit, "
+                "m.is_upper_limit, m.limit_sigma, m.quality_flags, m.effective_wavelength_um, "
+                "o.archive_id FROM source_measurement m JOIN observation o USING (observation_id) "
+                "WHERE m.source_id = $1 "
+                "ORDER BY o.observation_time, o.archive_id, m.measurement_id",
+                ids["source"],
+            )
+            assert len(rows) == len(stored) == 3
+            for back, r in zip(rows, stored, strict=True):
+                assert back["measurement_id"] == r["public_id"]
+                assert back["archive_id"] == r["archive_id"]
+                for name in ("value_status", "flux", "flux_uncertainty", "flux_unit",
+                             "is_upper_limit", "limit_sigma", "quality_flags",
+                             "effective_wavelength_um"):  # fmt: skip
+                    assert back[name] == r[name], name
+                assert back["target_kind"] == "source" and back["target_id"] == source
+            assert [r["value_status"] for r in rows] == ["masked", "measured", "measured"]
+            assert rows[1]["flux"] == 0.1 + 0.2
+
+            # the manifest names the job's parameters and both hashed inputs
+            assert manifest["target"] == {"kind": "source", "public_id": str(source)}
+            assert [(i["archive_id"], i["sha256"]) for i in manifest["inputs"]] == [
+                (f"level2_a23_{tag}_a", "a" * 64),
+                (f"level2_a23_{tag}_b", "b" * 64),
+            ]
+            (job,) = manifest["jobs"]
+            assert job["job_type"] == "measurement"
+            assert job["parameters"] == {"a23": f"{tag}-mjob", "radius_pix": 2.5}
+
+            # refusals: other kinds, unknown targets, unhashed inputs
+            with pytest.raises(UnknownKind):
+                await export_measurements(db, "detection", str(source), tmp_path / "x")
+            with pytest.raises(LookupError):
+                await export_measurements(db, "source", str(uuid.uuid4()), tmp_path / "x")
+            await db.execute(
+                "UPDATE observation SET sha256 = NULL WHERE observation_id = $1", ids["obs_a"]
+            )
+            with pytest.raises(NotResolvable, match=f"level2_a23_{tag}_a"):
+                await export_measurements(db, "source", str(source), tmp_path / "x")
+        finally:
+            await _cleanup(db, tag)
+            await db.close()
+
+    asyncio.run(run())
+
+
+async def _scene(db, tag):
+    """A source measured three times on two hashed observations by one job."""
+    ids = {}
+    band = await db.fetchval(
+        "INSERT INTO spectral_band (band_name, wavelength_min_um, wavelength_max_um) "
+        "VALUES ($1, 1, 2) RETURNING band_id",
+        f"a23-{tag}",
+    )
+    for key, hours in (("a", 0), ("b", 5)):
+        ids[f"obs_{key}"] = await db.fetchval(
+            "INSERT INTO observation (archive_id, band_id, observation_time, ra_center_deg, "
+            "dec_center_deg, data_product, fits_uri, sha256) VALUES ($1, $2, $3, 10, 10, "
+            "'spectral_image', $4, $5) RETURNING observation_id",
+            f"level2_a23_{tag}_{key}",
+            band,
+            T + timedelta(hours=hours),
+            f"/d/a23_{key}.fits",
+            key * 64,
+        )
+    ids["job"] = await db.fetchval(
+        "INSERT INTO comparison_job (job_type, parameters) VALUES ('measurement', $1::jsonb) "
+        "RETURNING job_id",
+        json.dumps({"a23": f"{tag}-mjob", "radius_pix": 2.5}),
+    )
+    for order, obs in enumerate(("obs_a", "obs_b"), start=1):
+        await db.execute(
+            "INSERT INTO comparison_input (job_id, observation_id, input_order) "
+            "VALUES ($1, $2, $3)",
+            ids["job"],
+            ids[obs],
+            order,
+        )
+    ids["source"] = await db.fetchval(
+        "INSERT INTO source (ra_deg, dec_deg) VALUES (10, 10) RETURNING source_id"
+    )
+    insert = (
+        "INSERT INTO source_measurement (job_id, observation_id, source_id, method, ra_deg, "
+        "dec_deg, value_status, flux, flux_uncertainty, uncertainty_status, flux_unit, "
+        "is_upper_limit, limit_sigma, wavelength_source, effective_wavelength_um, quality_flags) "
+        "VALUES ($1, $2, $3, 'aperture', 10.000000000000002, 10, $4, $5, $6, $7, 'uJy', $8, $9, "
+        "$10, $11, $12)"
+    )
+    for obs, values in (
+        ("obs_b", ("measured", 0.1 + 0.2, 0.05, "measured", False, None,
+                   "local_response", 1.3685123456789, 64)),
+        ("obs_b", ("measured", 12.0, 4.0, "measured", True, 3.0, "nominal_band", 1.5, 0)),
+        ("obs_a", ("masked", None, None, "unavailable", False, None, "unavailable", None,
+                   1 << 21)),
+    ):  # fmt: skip
+        await db.execute(insert, ids["job"], ids[obs], ids["source"], *values)
+    return ids
+
+
+async def _cleanup(db, tag):
+    job_ids = [
+        r[0]
+        for r in await db.fetch(
+            "SELECT job_id FROM comparison_job WHERE parameters->>'a23' LIKE $1", f"{tag}-%"
+        )
+    ]
+    source_ids = [
+        r[0]
+        for r in await db.fetch(
+            "SELECT DISTINCT source_id FROM source_measurement WHERE job_id = ANY($1::bigint[])",
+            job_ids,
+        )
+    ]
+    async with db.transaction():
+        await db.execute("DELETE FROM source_measurement WHERE job_id = ANY($1::bigint[])", job_ids)
+        await db.execute("DELETE FROM source WHERE source_id = ANY($1::bigint[])", source_ids)
+        await db.execute("DELETE FROM comparison_job WHERE job_id = ANY($1::bigint[])", job_ids)
+        await db.execute("DELETE FROM observation WHERE archive_id LIKE $1", f"level2_a23_{tag}_%")
+        await db.execute("DELETE FROM spectral_band WHERE band_name = $1", f"a23-{tag}")
