@@ -47,3 +47,13 @@ def test_seeded_variable_sources_are_recovered_at_declared_amplitude():
     p_values = [assess_constant_flux(flux, uncertainties).p_value for flux in fluxes]
 
     assert np.mean(np.asarray(p_values) < 0.05) >= 0.95
+
+
+def test_extreme_finite_constant_flux_does_not_overflow_the_mean():
+    result = assess_constant_flux([1e308] * 3, [1e308] * 3)
+    assert result.mean_flux_ujy == pytest.approx(1e308)
+    assert result.chi_squared == pytest.approx(0)
+
+
+def test_unrepresentable_chi_square_is_unavailable():
+    assert assess_constant_flux([0, 1, 0], [1e-200] * 3) is None

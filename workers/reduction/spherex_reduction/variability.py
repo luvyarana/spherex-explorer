@@ -22,7 +22,7 @@ def assess_constant_flux(
 
     Supply signed measurements from distinct epochs in one comparable
     passband. The caller handles masks, missing epochs and upper limits.
-    Return None when the usable sample is too small.
+    Return None for too few epochs or a statistic outside floating-point range.
     """
     if min_epochs < 2:
         raise ValueError("A constant-flux test requires at least two epochs.")
@@ -35,8 +35,13 @@ def assess_constant_flux(
     if flux.size < min_epochs:
         return None
 
+    # Normalize before multiplying by flux so the weighted mean stays in range.
     weights = (sigma.min() / sigma) ** 2
-    mean = float(np.average(flux, weights=weights))
-    statistic = float(np.sum(((flux - mean) / sigma) ** 2))
+    weights /= weights.sum()
+    mean = float(weights @ flux)
+    with np.errstate(over="ignore", invalid="ignore"):
+        statistic = float(np.sum(((flux - mean) / sigma) ** 2))
+    if not np.isfinite(statistic):
+        return None
     dof = flux.size - 1
     return ConstantFluxTest(flux.size, mean, statistic, dof, float(chi2.sf(statistic, dof)))
