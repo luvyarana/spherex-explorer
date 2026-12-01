@@ -1,11 +1,17 @@
 """Estimate apparent motion for an associated short arc (Task 22)."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 import numpy as np
 
 from .association import TrackCandidate
 from .motion_fit import TangentPlane, elapsed_hours, fit_constant_velocity, offset_chi_squared
+
+
+class MotionRegime(StrEnum):
+    POSSIBLE_PROPER_MOTION = "possible_proper_motion"
+    ABOVE_STELLAR_CEILING = "above_stellar_ceiling"
 
 
 @dataclass(frozen=True)
@@ -21,6 +27,21 @@ class MotionEstimate:
     def provisional(self) -> bool:
         """Two epochs constrain velocity but cannot test the linear model."""
         return self.dof == 0
+
+    def motion_regime(
+        self, *, stellar_ceiling_arcsec_per_hour: float, sigma_multiplier: float = 3
+    ) -> MotionRegime:
+        """Compare a conservative lower speed bound with a supplied stellar ceiling."""
+        if not np.isfinite(stellar_ceiling_arcsec_per_hour) or stellar_ceiling_arcsec_per_hour <= 0:
+            raise ValueError("Stellar rate ceiling must be finite and positive.")
+        if not np.isfinite(sigma_multiplier) or sigma_multiplier <= 0:
+            raise ValueError("Sigma multiplier must be finite and positive.")
+        speed = np.hypot(self.east_arcsec_per_hour, self.north_arcsec_per_hour)
+        # The largest principal-axis uncertainty bounds the speed error in any direction.
+        sigma = np.sqrt(np.linalg.eigvalsh(self.rate_covariance)[-1])
+        if speed - sigma_multiplier * sigma <= stellar_ceiling_arcsec_per_hour:
+            return MotionRegime.POSSIBLE_PROPER_MOTION
+        return MotionRegime.ABOVE_STELLAR_CEILING
 
 
 def estimate_motion(track: TrackCandidate, *, max_span_hours: float) -> MotionEstimate:
