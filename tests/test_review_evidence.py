@@ -320,3 +320,13 @@ def test_real_flags_plane_is_read_and_inspected():
     found = inspect(real, float(x), float(y))
     assert "MP_NONFUNC" in found.flags and found.rejected
     assert not inspect(real, -5.0, -5.0).on_image
+
+
+def test_member_limits_apply_only_when_supplied():
+    detections = mover()
+    kicked = position(CENTRE, 20.0, 60.0, 2.0).spherical_offsets_by(1.0 * u.arcsec, 0 * u.arcsec)
+    detections[2] = det(2, kicked, 2.0)
+    (track,) = associate(detections).tracks
+    assert max(m.match_score for m in track.members) > 0.1
+    assert "member_outliers" not in build_review_packet(track).flags
+    assert "member_outliers" in build_review_packet(track, max_member_chi2=0.1).flags

@@ -32,8 +32,9 @@ changes the track: `track_keys` are its member keys, in time order.
 
 ## Flags
 
-A13's flags (`provisional`, `missing_epochs`, `competing_detections`,
-`poor_fit`, `member_outliers`, `outside_rate_window`) plus the four review
+A13's flags (`provisional`, `missing_epochs`, `competing_detections`, and
+`poor_fit`, `member_outliers`, `outside_rate_window` only when the caller
+supplies those limits) plus the four review
 flags agreed in the PR #16 review:
 
 | Flag | When |

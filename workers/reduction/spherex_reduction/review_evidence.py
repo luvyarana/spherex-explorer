@@ -42,7 +42,6 @@ from astropy.time import Time
 from astropy.wcs import WCS
 
 from .association import (
-    GATE_CHI2,
     RateWindow,
     TangentPlane,
     TrackCandidate,
@@ -245,7 +244,7 @@ def build_review_packet(
     epoch_times: Mapping[str, Time] | None = None,
     rate_window: RateWindow | None = None,
     max_reduced_chi2: float | None = None,
-    max_member_chi2: float | None = GATE_CHI2,
+    max_member_chi2: float | None = None,
     planes: Mapping[str, InputPlane] | None = None,
     blends: Mapping[str, int] | None = None,
     motion: MotionEstimate | None = None,
