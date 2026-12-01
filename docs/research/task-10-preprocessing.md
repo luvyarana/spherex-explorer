@@ -25,3 +25,16 @@ The four frames verify that valid output pixels are finite and rejected
 pixels have NaN science values and zero weights. The synthetic fixture
 verifies recovery against a known sky level. Cross-epoch background matching
 is covered by Task 14.
+
+## Limits of a constant sky estimate
+
+In Luvya's l2b-v20 2D2 exposure, median sky levels in 255 × 255-pixel
+blocks ranged from 0.2258 to 0.2611 MJy/sr. The spread of about
+0.035 MJy/sr is about twice the median per-pixel noise of 0.0178 MJy/sr.
+The ZODI model alone ranged from 0.192 to 0.212 MJy/sr across the detector.
+
+A single median leaves position-dependent residuals that can bias faint
+photometry and affect image differencing. Use this implementation as a
+baseline. For a follow-up, test a coarse median mesh for image-wide sky
+subtraction and a local annulus for aperture photometry. Validate both
+against masked, source-free regions before using them quantitatively.
