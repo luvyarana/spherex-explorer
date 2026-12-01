@@ -132,12 +132,17 @@ CREATE TEMP TABLE art AS SELECT
   (SELECT artifact_id FROM processing_artifact WHERE storage_uri='/o/v2j3diff.fits') AS diff,
   (SELECT artifact_id FROM processing_artifact WHERE storage_uri='/o/v2j3man.json') AS man,
   (SELECT detection_id FROM detection WHERE job_id=(SELECT j3 FROM ids) AND plane_selector='IMAGE[2]') AS det3;
-SELECT pg_temp.expect_ok('signed negative residual on a difference artifact', $$INSERT INTO difference_residual(artifact_id,x_pixel,y_pixel,peak_z,signed_flux,flux_uncertainty,npix) VALUES ((SELECT diff FROM art),12.5,8.25,-6.2,-3.1,0.5,7)$$);
-SELECT pg_temp.expect_fail('residual on a non-difference artifact rejected (trigger)', $$INSERT INTO difference_residual(artifact_id,x_pixel,y_pixel,peak_z,npix) VALUES ((SELECT man FROM art),1,1,5,3)$$);
-SELECT pg_temp.expect_fail('residual with zero footprint rejected', $$INSERT INTO difference_residual(artifact_id,x_pixel,y_pixel,peak_z,npix) VALUES ((SELECT diff FROM art),2,2,5,0)$$);
-SELECT pg_temp.expect_fail('residual uncertainty without flux rejected', $$INSERT INTO difference_residual(artifact_id,x_pixel,y_pixel,peak_z,flux_uncertainty,npix) VALUES ((SELECT diff FROM art),3,3,5,0.5,4)$$);
-SELECT pg_temp.expect_fail('duplicate residual position on one artifact rejected', $$INSERT INTO difference_residual(artifact_id,x_pixel,y_pixel,peak_z,npix) VALUES ((SELECT diff FROM art),12.5,8.25,6,4)$$);
-SELECT pg_temp.expect_ok('link residual to its supporting epoch detection', $$INSERT INTO residual_detection(residual_id,detection_id) SELECT residual_id,(SELECT det3 FROM art) FROM difference_residual WHERE artifact_id=(SELECT diff FROM art)$$);
+SELECT pg_temp.expect_ok('signed negative residual on a difference artifact', $$INSERT INTO difference_residual(artifact_id,job_id,artifact_type,x_pixel,y_pixel,peak_z,signed_flux,flux_uncertainty,npix) VALUES ((SELECT diff FROM art),pg_temp.v('j3'),'difference_fits',12.5,8.25,-6.2,-3.1,0.5,7)$$);
+SELECT pg_temp.expect_fail('residual on a non-difference artifact rejected (type check)', $$INSERT INTO difference_residual(artifact_id,job_id,artifact_type,x_pixel,y_pixel,peak_z,npix) VALUES ((SELECT man FROM art),pg_temp.v('j3'),'run_manifest',1,1,5,3)$$);
+SELECT pg_temp.expect_fail('residual misstating its artifact type rejected (FK)', $$INSERT INTO difference_residual(artifact_id,job_id,artifact_type,x_pixel,y_pixel,peak_z,npix) VALUES ((SELECT man FROM art),pg_temp.v('j3'),'difference_fits',1,1,5,3)$$);
+SELECT pg_temp.expect_fail('residual misstating its job rejected (FK)', $$INSERT INTO difference_residual(artifact_id,job_id,artifact_type,x_pixel,y_pixel,peak_z,npix) VALUES ((SELECT diff FROM art),pg_temp.v('j1'),'difference_fits',1,1,5,3)$$);
+SELECT pg_temp.expect_fail('residual with zero footprint rejected', $$INSERT INTO difference_residual(artifact_id,job_id,artifact_type,x_pixel,y_pixel,peak_z,npix) VALUES ((SELECT diff FROM art),pg_temp.v('j3'),'difference_fits',2,2,5,0)$$);
+SELECT pg_temp.expect_fail('residual uncertainty without flux rejected', $$INSERT INTO difference_residual(artifact_id,job_id,artifact_type,x_pixel,y_pixel,peak_z,flux_uncertainty,npix) VALUES ((SELECT diff FROM art),pg_temp.v('j3'),'difference_fits',3,3,5,0.5,4)$$);
+SELECT pg_temp.expect_fail('duplicate residual position on one artifact rejected', $$INSERT INTO difference_residual(artifact_id,job_id,artifact_type,x_pixel,y_pixel,peak_z,npix) VALUES ((SELECT diff FROM art),pg_temp.v('j3'),'difference_fits',12.5,8.25,6,4)$$);
+SELECT pg_temp.expect_ok('link residual to its supporting epoch detection', $$INSERT INTO residual_detection(residual_id,detection_id,job_id) SELECT residual_id,(SELECT det3 FROM art),pg_temp.v('j3') FROM difference_residual WHERE artifact_id=(SELECT diff FROM art)$$);
+-- PR #2 review: a residual must not cite a detection from another job
+SELECT pg_temp.expect_fail('link to a detection from another job rejected (detection FK, at commit)', $q$DO $x$ BEGIN INSERT INTO residual_detection(residual_id,detection_id,job_id) SELECT residual_id,(SELECT det FROM t),pg_temp.v('j3') FROM difference_residual WHERE artifact_id=(SELECT diff FROM art); SET CONSTRAINTS ALL IMMEDIATE; END $x$$q$);
+SELECT pg_temp.expect_fail('link to a detection from another job rejected (residual FK)', $$INSERT INTO residual_detection(residual_id,detection_id,job_id) SELECT residual_id,(SELECT det FROM t),pg_temp.v('j1') FROM difference_residual WHERE artifact_id=(SELECT diff FROM art)$$);
 SELECT pg_temp.expect_fail('deleting a detection that supports a residual blocked (at commit)', $q$DO $x$ BEGIN DELETE FROM residual_detection WHERE false; DELETE FROM source_measurement WHERE false; DELETE FROM detection WHERE detection_id=(SELECT det3 FROM art); SET CONSTRAINTS ALL IMMEDIATE; END $x$$q$);
 
 -- 11. explicit unavailable uncertainty and wavelength source
@@ -162,10 +167,12 @@ INSERT INTO processing_artifact(job_id,artifact_type,storage_uri)
   SELECT job_id,'difference_fits','/o/v2j4diff.fits' FROM comparison_job WHERE parameters='{"v2":4}';
 INSERT INTO processing_artifact(job_id,artifact_type,storage_uri)
   SELECT job_id,'diagnostic_image','/o/v2j4diag.png' FROM comparison_job WHERE parameters='{"v2":4}';
-INSERT INTO difference_residual(artifact_id,x_pixel,y_pixel,peak_z,npix)
-  SELECT artifact_id,4,4,6,5 FROM processing_artifact WHERE storage_uri='/o/v2j4diff.fits';
+INSERT INTO difference_residual(artifact_id,job_id,artifact_type,x_pixel,y_pixel,peak_z,npix)
+  SELECT artifact_id,job_id,artifact_type,4,4,6,5 FROM processing_artifact WHERE storage_uri='/o/v2j4diff.fits';
 SELECT pg_temp.expect_fail('artifact carrying residuals cannot be retyped to a non-difference type', $$UPDATE processing_artifact SET artifact_type='run_manifest' WHERE storage_uri='/o/v2j4diff.fits'$$);
 SELECT pg_temp.expect_ok('artifact carrying residuals may become significance_fits', $$UPDATE processing_artifact SET artifact_type='significance_fits' WHERE storage_uri='/o/v2j4diff.fits'$$);
+SELECT pg_temp.expect_ok('the residual copy of the type follows the retype', $q$DO $x$ BEGIN IF (SELECT r.artifact_type FROM difference_residual r JOIN processing_artifact a USING (artifact_id) WHERE a.storage_uri='/o/v2j4diff.fits') <> 'significance_fits' THEN RAISE EXCEPTION 'type copy stale'; END IF; END $x$$q$);
+SELECT pg_temp.expect_fail('residual type copy cannot be changed on its own', $$UPDATE difference_residual SET artifact_type='difference_fits' WHERE artifact_id=(SELECT artifact_id FROM processing_artifact WHERE storage_uri='/o/v2j4diff.fits')$$);
 SELECT pg_temp.expect_ok('artifact without residuals can be retyped freely', $$UPDATE processing_artifact SET artifact_type='other' WHERE storage_uri='/o/v2j4diag.png'$$);
 SELECT pg_temp.expect_fail('job-level artifact on a non-primary plane rejected', $$INSERT INTO processing_artifact(job_id,plane_selector,artifact_type,storage_uri) SELECT job_id,'IMAGE[2]','difference_fits','/o/v2j4p2.fits' FROM comparison_job WHERE parameters='{"v2":4}'$$);
 

@@ -263,10 +263,30 @@ CREATE TABLE source (
 --    The sign convention (B minus scaled A) is recorded in the job
 --    parameters with the difference artifact.
 -- ---------------------------------------------------------------------
+-- Two cross-table rules are enforced with COMPOSITE FOREIGN KEYS, not
+-- triggers, because PostgreSQL checks foreign keys safely when
+-- transactions run concurrently (a trigger only sees committed rows, so
+-- a residual insert and an artifact retype running at the same time
+-- could both pass):
+--   * a residual sits on a difference_fits or significance_fits artifact:
+--     the residual carries a copy of the artifact's type, the FK keeps it
+--     equal (ON UPDATE CASCADE) and a CHECK limits it to those two types,
+--     so retyping an artifact that has residuals to anything else fails;
+--   * a residual and the detections that support it belong to one job:
+--     the residual carries its artifact's job_id, and RESIDUAL_DETECTION
+--     repeats it in both of its foreign keys.
+-- The application writes job_id and artifact_type when it inserts a
+-- residual; a wrong value is rejected by the foreign key.
+ALTER TABLE processing_artifact
+    ADD CONSTRAINT uq_artifact_job_type UNIQUE (artifact_id, job_id, artifact_type);
+ALTER TABLE detection
+    ADD CONSTRAINT uq_detection_job UNIQUE (detection_id, job_id);
+
 CREATE TABLE difference_residual (
     residual_id      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    artifact_id      bigint           NOT NULL
-                     REFERENCES processing_artifact (artifact_id) ON DELETE CASCADE,
+    artifact_id      bigint           NOT NULL,
+    job_id           bigint           NOT NULL,   -- copy of the artifact's job (FK below)
+    artifact_type    text             NOT NULL,   -- copy of the artifact's type (FK below)
     x_pixel          double precision NOT NULL,   -- target-grid pixel, 0-based
     y_pixel          double precision NOT NULL,
     ra_deg           double precision,            -- ICRS, once computed
@@ -277,6 +297,13 @@ CREATE TABLE difference_residual (
     npix             integer          NOT NULL,   -- connected footprint size in pixels
     quality_flags    integer          NOT NULL DEFAULT 0,
     created_at       timestamptz      NOT NULL DEFAULT now(),
+    CONSTRAINT fk_residual_artifact
+        FOREIGN KEY (artifact_id, job_id, artifact_type)
+        REFERENCES processing_artifact (artifact_id, job_id, artifact_type)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT ck_residual_artifact_type
+        CHECK (artifact_type IN ('difference_fits', 'significance_fits')),
+    CONSTRAINT uq_residual_job UNIQUE (residual_id, job_id),
     CONSTRAINT uq_residual_position UNIQUE (artifact_id, x_pixel, y_pixel),
     CONSTRAINT ck_residual_pixel_origin CHECK (x_pixel >= -0.5 AND y_pixel >= -0.5),
     CONSTRAINT ck_residual_sky_pair CHECK ((ra_deg IS NULL) = (dec_deg IS NULL)),
@@ -289,49 +316,20 @@ CREATE TABLE difference_residual (
 );
 CREATE INDEX ix_residual_artifact ON difference_residual (artifact_id);
 
--- A residual must sit on a difference or significance artifact. This
--- cross-table rule needs a trigger (a CHECK cannot see another table).
-CREATE FUNCTION difference_residual_artifact_type() RETURNS trigger AS $$
-BEGIN
-    IF (SELECT artifact_type FROM processing_artifact WHERE artifact_id = NEW.artifact_id)
-       NOT IN ('difference_fits', 'significance_fits') THEN
-        RAISE EXCEPTION 'difference_residual % must reference a difference_fits or significance_fits artifact',
-            NEW.residual_id;
-    END IF;
-    RETURN NEW;
-END $$ LANGUAGE plpgsql;
-
-CREATE TRIGGER tr_difference_residual_artifact_type
-    BEFORE INSERT OR UPDATE OF artifact_id ON difference_residual
-    FOR EACH ROW EXECUTE FUNCTION difference_residual_artifact_type();
-
--- The same rule from the other side: an artifact that already carries
--- residuals cannot be retyped to anything but difference or significance.
-CREATE FUNCTION processing_artifact_residual_type() RETURNS trigger AS $$
-BEGIN
-    IF NEW.artifact_type NOT IN ('difference_fits', 'significance_fits')
-       AND EXISTS (SELECT 1 FROM difference_residual WHERE artifact_id = NEW.artifact_id) THEN
-        RAISE EXCEPTION 'artifact % has difference residuals; it must stay difference_fits or significance_fits',
-            NEW.artifact_id;
-    END IF;
-    RETURN NEW;
-END $$ LANGUAGE plpgsql;
-
-CREATE TRIGGER tr_processing_artifact_residual_type
-    BEFORE UPDATE OF artifact_type ON processing_artifact
-    FOR EACH ROW EXECUTE FUNCTION processing_artifact_residual_type();
-
 CREATE TABLE residual_detection (
-    residual_id  bigint NOT NULL
-                 REFERENCES difference_residual (residual_id) ON DELETE CASCADE,
+    residual_id  bigint NOT NULL,
     detection_id bigint NOT NULL,
+    job_id       bigint NOT NULL,   -- the one job both sides belong to
     PRIMARY KEY (residual_id, detection_id),
+    CONSTRAINT fk_residual_detection_residual
+        FOREIGN KEY (residual_id, job_id)
+        REFERENCES difference_residual (residual_id, job_id) ON DELETE CASCADE,
     -- Checked at COMMIT, not per row: deleting a job that owns both the
     -- residual and the detection succeeds (the link is removed by the
     -- residual cascade before the check), while deleting a detection that
     -- still supports a residual is refused when the transaction commits.
     CONSTRAINT fk_residual_detection_detection
-        FOREIGN KEY (detection_id) REFERENCES detection (detection_id)
+        FOREIGN KEY (detection_id, job_id) REFERENCES detection (detection_id, job_id)
         DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX ix_residual_detection_detection ON residual_detection (detection_id);
@@ -434,9 +432,3 @@ COMMIT;
 --   SELECT m.measurement_id FROM source_measurement m
 --   JOIN detection d USING (detection_id)
 --   WHERE (d.observation_id, d.plane_selector) <> (m.observation_id, m.plane_selector);
--- Residuals linked to a detection from a different job than the residual's artifact:
---   SELECT rd.residual_id FROM residual_detection rd
---   JOIN difference_residual r USING (residual_id)
---   JOIN processing_artifact a USING (artifact_id)
---   JOIN detection d USING (detection_id)
---   WHERE d.job_id <> a.job_id;

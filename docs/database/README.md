@@ -126,6 +126,7 @@ The v2 files add what the Final Classical V1 Tracker needs and the nine tables c
 | [test_schema_v2_upgrade.sql](test_schema_v2_upgrade.sql) | Upgrade tests on legacy v1 rows; run on an empty database |
 | [test_schema_v2.sql](test_schema_v2.sql) | Tests for every v2 addition |
 | [test_schema_v2_rollback.sql](test_schema_v2_rollback.sql) | Tests that the rollback refuses when it must, leaves schema and rows unchanged when it does, and restores v1 when it can |
+| [test_schema_v2_concurrency.sh](test_schema_v2_concurrency.sh) | Two `psql` sessions at once: a residual insert and an artifact retype cannot both commit |
 
 What v2 adds, with the tracker tasks that need it:
 
@@ -139,7 +140,7 @@ What v2 adds, with the tracker tasks that need it:
 | Track motion uncertainties, fit chi-square and quality flags | 22, A13 |
 | `candidate_review`: append-only review history | A16, A29 |
 | `source`: a fixed sky position for light curves of non-moving sources | A21, A22 |
-| `difference_residual` and `residual_detection`: signed residuals on difference images, kept apart from epoch detections | 17, 18, A12 |
+| `difference_residual` and `residual_detection`: signed residuals on difference images, kept apart from epoch detections. Composite foreign keys keep a residual on a difference or significance artifact and its supporting detections in the same job | 17, 18, A12 |
 | `source_measurement`: photometry, forced flux, upper limits, explicit "unavailable" uncertainty and wavelength source | A17 to A23 |
 
 Run them on a scratch database that already has v1 applied:
@@ -147,6 +148,7 @@ Run them on a scratch database that already has v1 applied:
 ```bash
 psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f schema_v2_additions.sql
 psql -X -v ON_ERROR_STOP=1 -d spherex_schema_test -f test_schema_v2.sql
+PGDATABASE=spherex_schema_test bash test_schema_v2_concurrency.sh
 ```
 
 **Open design question (PR #2 review):** what does `source_measurement.detection_id` mean? Either the detection on the measured image, in which case the observation and plane must match and SQL should enforce it, or the detection that supplied the position for forced photometry, in which case position and flux may come from different images. Until this is decided, SQL does not enforce a match.

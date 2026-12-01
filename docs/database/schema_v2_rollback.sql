@@ -76,12 +76,12 @@ END $$;
 DROP TABLE source_measurement;
 DROP TABLE residual_detection;
 DROP TABLE difference_residual;
-DROP FUNCTION difference_residual_artifact_type();
 DROP TABLE source;
 DROP TABLE candidate_review;
 DROP FUNCTION candidate_review_append_only();
-DROP TRIGGER tr_processing_artifact_residual_type ON processing_artifact;
-DROP FUNCTION processing_artifact_residual_type();
+-- unique keys that only the residual foreign keys used
+ALTER TABLE processing_artifact DROP CONSTRAINT uq_artifact_job_type;
+ALTER TABLE detection           DROP CONSTRAINT uq_detection_job;
 
 -- candidate_track
 ALTER TABLE candidate_track
