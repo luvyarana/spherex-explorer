@@ -16,6 +16,7 @@ def test_reads_raw_arrays_and_headers(tmp_path):
     variance = fits.ImageHDU(np.ones((2, 3), dtype=np.float32), name="VARIANCE")
     variance.header["BUNIT"] = "MJy2 / sr2"
     flags = fits.ImageHDU(np.full((2, 3), 1 << 21, dtype=np.int32), name="FLAGS")
+    flags.header["MSKN0021"] = "SOURCE"
     fits.HDUList([primary, image, variance, flags]).writeto(path)
     result = read_observation(path)
     np.testing.assert_array_equal(result.science, science)
@@ -24,6 +25,7 @@ def test_reads_raw_arrays_and_headers(tmp_path):
     assert result.primary_header["VERSION"] == "test"
     assert result.science_header["BUNIT"] == "MJy / sr"
     assert result.variance_header["BUNIT"] == "MJy2 / sr2"
+    assert result.flags_header["MSKN0021"] == "SOURCE"
 
 
 def test_missing_optional_arrays_stay_missing(tmp_path):
@@ -33,6 +35,7 @@ def test_missing_optional_arrays_stay_missing(tmp_path):
     assert result.variance is None
     assert result.flags is None
     assert result.variance_header is None
+    assert result.flags_header is None
 
 
 @pytest.mark.parametrize(
