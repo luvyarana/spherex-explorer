@@ -256,3 +256,20 @@ def test_member_outlier_threshold_does_not_interpret_two_epoch_fit():
     review = assess_track(track, max_member_chi2=1e-20)
     assert review.flags == (TrackQualityFlag.PROVISIONAL,)
     assert review.member_outliers == ()
+
+
+def test_stellar_rate_requires_an_explicit_lower_association_gate():
+    from dataclasses import replace
+
+    from spherex_reduction.motion import MotionRegime, estimate_motion
+
+    rate = 0.001
+    detections = [
+        replace(detection, sigma_ra_arcsec=1e-5, sigma_dec_arcsec=1e-5)
+        for detection in mover(CENTRE, rate, 90, [0, 2, 5])
+    ]
+    assert not associate(detections).tracks
+    result = associate(detections, rates=RateWindow(min_arcsec_per_hour=0))
+    estimate = estimate_motion(result.tracks[0], max_span_hours=6)
+    regime = estimate.motion_regime(stellar_ceiling_arcsec_per_hour=10 / (365.25 * 24))
+    assert regime is MotionRegime.POSSIBLE_PROPER_MOTION
