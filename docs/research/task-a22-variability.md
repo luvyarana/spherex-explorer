@@ -32,8 +32,13 @@ for passband_key, points in light_curve.passbands.items():
     result = assess_passband_series(points)
     if result is None:
         continue  # Too few usable epochs or an unrepresentable statistic.
-    print(passband_key, result.sample_count, result.mean_flux_ujy,
-          result.mean_flux_uncertainty_ujy, result.p_value)
+    print(
+        passband_key,
+        result.sample_count,
+        result.mean_flux_ujy,
+        result.mean_flux_uncertainty_ujy,
+        result.p_value,
+    )
 ```
 
 Unassigned points are excluded from this loop. The result's sample count
