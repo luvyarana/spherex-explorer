@@ -37,3 +37,21 @@ def test_limit_requires_usable_noise(measurement, sigma):
 def test_limit_rejects_invalid_confidence_multiplier(measurement):
     with pytest.raises(ValueError, match="finite and positive"):
         gaussian_aperture_upper_limit(measurement, sigma_multiplier=0)
+
+
+def test_fixed_position_measures_seeded_fits_and_attaches_limit(low_signal_frame):
+    from astropy.io import fits
+
+    from spherex_reduction.forced_photometry import measure_fixed_position
+
+    frame, truth = low_signal_frame
+    with fits.open(frame.path, mode="update") as hdus:
+        hdus["IMAGE"].data = truth.science
+
+    plain = measure_fixed_position(frame.path, truth.sky, radius=2, annulus=(4, 6))
+    result = measure_fixed_position(frame.path, truth.sky, radius=2, annulus=(4, 6), limit_sigma=3)
+    assert plain.upper_limit is None
+    assert result.aperture == plain.aperture
+    assert result.upper_limit.flux_ujy == pytest.approx(
+        max(0, plain.aperture.flux_ujy) + 3 * plain.aperture.independent_pixel_uncertainty_ujy
+    )

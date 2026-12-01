@@ -2,9 +2,12 @@
 
 from dataclasses import dataclass
 from math import isfinite
+from pathlib import Path
 from statistics import NormalDist
 
-from spherex_reduction.photometry import ApertureMeasurement
+from astropy.coordinates import SkyCoord
+
+from spherex_reduction.photometry import ApertureMeasurement, measure_fits_aperture
 
 
 @dataclass(frozen=True)
@@ -42,3 +45,30 @@ def gaussian_aperture_upper_limit(
     if not isfinite(limit):
         return None
     return GaussianUpperLimit(limit, sigma_multiplier)
+
+
+@dataclass(frozen=True)
+class FixedPositionMeasurement:
+    aperture: ApertureMeasurement
+    upper_limit: GaussianUpperLimit | None
+
+
+def measure_fixed_position(
+    path: str | Path,
+    position: SkyCoord,
+    *,
+    radius: float,
+    annulus: tuple[float, float],
+    limit_sigma: float | None = None,
+    correct_epsf: bool = False,
+) -> FixedPositionMeasurement:
+    """Measure a supplied sky position and optionally attach a nominal limit."""
+    aperture = measure_fits_aperture(
+        path, position, radius=radius, annulus=annulus, correct_epsf=correct_epsf
+    )
+    upper_limit = (
+        None
+        if limit_sigma is None
+        else gaussian_aperture_upper_limit(aperture, sigma_multiplier=limit_sigma)
+    )
+    return FixedPositionMeasurement(aperture, upper_limit)
