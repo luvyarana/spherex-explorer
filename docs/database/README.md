@@ -122,11 +122,12 @@ The v2 files add what the Final Classical V1 Tracker needs and the nine tables c
 | File | What it is |
 | --- | --- |
 | [schema_v2_additions.sql](schema_v2_additions.sql) | Upgrade from v1 to v2 |
-| [schema_v2_rollback.sql](schema_v2_rollback.sql) | Downgrade from v2 to v1; refuses, changing nothing, if any v2-only data exists (rows in new tables, populated v2 columns, leases, non-primary planes) |
+| [schema_v2_rollback.sql](schema_v2_rollback.sql) | Downgrade from v2 to v1; locks the affected tables, then refuses, changing nothing, if any v2-only data exists (rows in new tables, populated v2 columns, leases, non-primary planes) |
 | [test_schema_v2_upgrade.sql](test_schema_v2_upgrade.sql) | Upgrade tests on legacy v1 rows; run on an empty database |
 | [test_schema_v2.sql](test_schema_v2.sql) | Tests for every v2 addition |
 | [test_schema_v2_rollback.sql](test_schema_v2_rollback.sql) | Tests that the rollback refuses when it must, leaves schema and rows unchanged when it does, and restores v1 when it can |
 | [test_schema_v2_concurrency.sh](test_schema_v2_concurrency.sh) | Two `psql` sessions at once: a residual insert and an artifact retype cannot both commit |
+| [test_schema_v2_rollback_concurrency.sh](test_schema_v2_rollback_concurrency.sh) | Two `psql` sessions at once: the rollback waits for writes in progress and still refuses when they add v2-only data; run on its own scratch database |
 
 What v2 adds, with the tracker tasks that need it:
 

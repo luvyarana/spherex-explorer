@@ -133,3 +133,12 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
           psql -X -v ON_ERROR_STOP=1 -f test_schema_v2_rollback.sql
           psql -X -v ON_ERROR_STOP=1 -f test_schema.sql
+
+      - name: Roll back while another session is writing (two sessions)
+        env:
+          PGDATABASE: spherex_rollback_concurrency_test
+        run: |
+          createdb spherex_rollback_concurrency_test
+          psql -X -v ON_ERROR_STOP=1 -f schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
+          bash test_schema_v2_rollback_concurrency.sh

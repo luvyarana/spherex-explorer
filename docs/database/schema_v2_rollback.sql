@@ -20,9 +20,23 @@
 -- 'rejected' -> 'failed'; a reason code is kept in error_message (as
 -- "REASON: text" when the job also has error text).
 -- To roll back anyway, export and clear the reported data first.
+-- It locks the affected tables first, so it waits for writes in
+-- progress and checks them too (see test_schema_v2_rollback_concurrency.sh).
 -- =====================================================================
 
 BEGIN;
+
+-- Lock every table the checks read and the rollback changes BEFORE the
+-- checks run. ACCESS EXCLUSIVE waits for transactions that are still
+-- writing to these tables and blocks new ones until the rollback ends, so
+-- a row committed by another session just before the checks is seen by
+-- them, and no row can arrive between the checks and the DROPs. (Without
+-- this, an INSERT into source that was still uncommitted when the checks
+-- ran committed afterwards and was dropped with the table.)
+LOCK TABLE comparison_job, comparison_input, observation, detection,
+           candidate_track, processing_artifact, candidate_review, source,
+           source_measurement, difference_residual, residual_detection
+    IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 DECLARE
