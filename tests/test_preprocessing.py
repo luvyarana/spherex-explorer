@@ -51,3 +51,13 @@ def test_no_usable_background_reports_why_preprocessing_cannot_run(observation):
     flags = np.full_like(observation.flags, 1 << 21)
     with pytest.raises(ValueError, match="No usable source-free pixels"):
         preprocess_image(replace(observation, flags=flags))
+
+
+def test_variance_is_converted_to_science_units_before_weighting(observation):
+    variance_header = fits.Header({"BUNIT": "Jy2 / sr2"})
+    result = preprocess_image(
+        replace(observation, variance=observation.variance * 1e12, variance_header=variance_header)
+    )
+
+    np.testing.assert_allclose(result.noise.variance[result.noise.valid], 1)
+    np.testing.assert_allclose(result.noise.weight[result.noise.valid], 1)
