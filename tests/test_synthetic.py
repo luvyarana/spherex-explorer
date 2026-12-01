@@ -8,7 +8,8 @@ from spherex_reduction.synthetic import inject_epoch
 from spherex_reduction.wcs import ROUND_TRIP_TOLERANCE_PIX, pixel_to_sky
 
 
-def test_two_epoch_injection_recovers_flux_and_sky_motion(tmp_path):
+@pytest.mark.parametrize("second_pointing_shift", [0, 8], ids=["same-pointing", "shifted-pointing"])
+def test_two_epoch_injection_recovers_flux_and_sky_motion(tmp_path, second_pointing_shift):
     wcs = WCS(naxis=2)
     wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
     wcs.wcs.crval = [120, 30]
@@ -24,7 +25,9 @@ def test_two_epoch_injection_recovers_flux_and_sky_motion(tmp_path):
 
     for index, (position, flux) in enumerate(((start, 80.0), (end, 125.0))):
         path = tmp_path / f"epoch-{index}.fits"
-        header = wcs.to_header()
+        epoch_wcs = wcs.deepcopy()
+        epoch_wcs.wcs.crpix[0] += index * second_pointing_shift
+        header = epoch_wcs.to_header()
         header["DATE-AVG"] = f"2025-08-0{index + 1}T00:00:00"
         header["TIMESYS"] = "UTC"
         fits.HDUList(
@@ -41,7 +44,9 @@ def test_two_epoch_injection_recovers_flux_and_sky_motion(tmp_path):
         measured_x = (x * signal).sum() / signal.sum()
         measured_y = (y * signal).sum() / signal.sum()
         assert np.hypot(measured_x - actual.x, measured_y - actual.y) < ROUND_TRIP_TOLERANCE_PIX
-        recovered.append(pixel_to_sky(wcs, measured_x, measured_y))
+        recovered_sky = pixel_to_sky(epoch_wcs, measured_x, measured_y)
+        assert recovered_sky.separation(position).arcsec < 0.006
+        recovered.append(recovered_sky)
         midpoints.append(actual.midpoint)
 
     assert (midpoints[1] - midpoints[0]).to_value(u.day) == pytest.approx(1)
