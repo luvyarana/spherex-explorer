@@ -5,6 +5,7 @@ import math
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http.client import IncompleteRead
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError, URLError
@@ -25,6 +26,10 @@ def validate_archive_url(url: str) -> None:
         or parsed.password is not None
     ):
         raise ValueError("Expected an HTTPS URL on the IRSA archive.")
+
+
+class IncompleteDownload(ValueError):
+    """The archive response ended before the product was complete."""
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -71,9 +76,12 @@ def download_product(
                 raise
             error.close()
         except URLError as error:
-            if not isinstance(error.reason, TimeoutError) or attempt == attempts - 1:
+            if (
+                not isinstance(error.reason, (TimeoutError, ConnectionError))
+                or attempt == attempts - 1
+            ):
                 raise
-        except TimeoutError:
+        except (TimeoutError, ConnectionError, IncompleteRead, IncompleteDownload):
             if attempt == attempts - 1:
                 raise
         time.sleep(2 ** min(attempt, 3))
@@ -98,7 +106,7 @@ def _download_once(url: str, destination: Path, max_bytes: int, timeout: float) 
                     output.write(chunk)
                     checksum.update(chunk)
                 if received == 0 or (declared is not None and received != int(declared)):
-                    raise ValueError("Archive product is empty or incomplete.")
+                    raise IncompleteDownload("Archive product is empty or incomplete.")
         temporary_path.replace(destination)
         return received, checksum.hexdigest()
     finally:

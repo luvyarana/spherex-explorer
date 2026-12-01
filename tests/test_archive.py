@@ -1,9 +1,11 @@
 import hashlib
 from datetime import UTC, datetime
+from http.client import IncompleteRead
+from unittest.mock import Mock
 
 import pytest
 
-from spherex_reduction.archive import validate_archive_url
+from spherex_reduction.archive import IncompleteDownload, validate_archive_url
 
 
 @pytest.mark.parametrize(
@@ -58,13 +60,14 @@ def test_bounded_download(monkeypatch, tmp_path, declared, data, expected):
         assert datetime.fromisoformat(manifest.retrieved_at).tzinfo == UTC
     else:
         with pytest.raises(ValueError, match=expected):
-            archive.download_product(url, destination, source_id="obs1", release="dr1", max_bytes=4)
+            archive.download_product(
+                url, destination, source_id="obs1", release="dr1", max_bytes=4, attempts=1
+            )
         assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize(("status", "calls"), [(429, 3), (503, 3), (404, 1), (None, 3)])
 def test_retry_budget(monkeypatch, tmp_path, status, calls):
-    from unittest.mock import Mock
     from urllib.error import HTTPError, URLError
 
     from spherex_reduction import archive
@@ -95,3 +98,30 @@ def test_redirect_is_refused():
             Request(original), None, 302, "Found", {}, "https://other.example/file.fits"
         )
     assert error.value.url == original
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        IncompleteRead(b"partial"),
+        ConnectionResetError(),
+        IncompleteDownload(),
+    ],
+)
+def test_interrupted_download_is_retried(monkeypatch, tmp_path, failure):
+    from spherex_reduction import archive
+
+    download = Mock(side_effect=[failure, (4, "checksum")])
+    sleep = Mock()
+    monkeypatch.setattr(archive, "_download_once", download)
+    monkeypatch.setattr(archive.time, "sleep", sleep)
+    archive.download_product(
+        "https://irsa.ipac.caltech.edu/data/file.fits",
+        tmp_path / "file.fits",
+        source_id="obs1",
+        release="dr1",
+        max_bytes=4,
+        attempts=2,
+    )
+    assert download.call_count == 2
+    sleep.assert_called_once_with(1)
