@@ -1,0 +1,95 @@
+from dataclasses import replace
+from math import isfinite
+
+import pytest
+from astropy import units as u
+
+from spherex_reduction.forced_photometry import gaussian_aperture_upper_limit
+from spherex_reduction.photometry import ApertureMeasurement
+
+
+@pytest.fixture
+def measurement():
+    return ApertureMeasurement(-2, 5 * u.MJy / u.sr, 2, (4, 6), 13, 60, 4)
+
+
+def test_limit_retains_the_signed_measurement(measurement):
+    limit = gaussian_aperture_upper_limit(measurement, sigma_multiplier=3)
+    assert limit.flux_ujy == 12
+    assert limit.confidence == pytest.approx(0.9986501)
+    assert measurement.flux_ujy == -2
+
+
+def test_limit_uses_matching_corrected_uncertainty(measurement):
+    corrected = replace(
+        measurement, corrected_flux_ujy=2, corrected_independent_pixel_uncertainty_ujy=5
+    )
+    assert gaussian_aperture_upper_limit(corrected, sigma_multiplier=3).flux_ujy == 17
+    unavailable = replace(corrected, corrected_independent_pixel_uncertainty_ujy=None)
+    assert gaussian_aperture_upper_limit(unavailable, sigma_multiplier=3) is None
+
+
+@pytest.mark.parametrize("sigma", [None, 0, -1, float("nan"), float("inf")])
+def test_limit_requires_usable_noise(measurement, sigma):
+    unavailable = replace(measurement, independent_pixel_uncertainty_ujy=sigma)
+    assert gaussian_aperture_upper_limit(unavailable, sigma_multiplier=3) is None
+
+
+def test_limit_rejects_invalid_confidence_multiplier(measurement):
+    with pytest.raises(ValueError, match="finite and positive"):
+        gaussian_aperture_upper_limit(measurement, sigma_multiplier=0)
+
+
+def test_fixed_position_measures_seeded_fits_and_attaches_limit(low_signal_frame):
+    from astropy.io import fits
+
+    from spherex_reduction.forced_photometry import measure_fixed_position
+
+    frame, truth = low_signal_frame
+    with fits.open(frame.path, mode="update") as hdus:
+        hdus["IMAGE"].data = truth.science
+
+    plain = measure_fixed_position(frame.path, truth.sky, radius=2, annulus=(4, 6))
+    result = measure_fixed_position(frame.path, truth.sky, radius=2, annulus=(4, 6), limit_sigma=3)
+    assert plain.upper_limit is None
+    assert result.aperture == plain.aperture
+    assert result.upper_limit.flux_ujy == pytest.approx(
+        max(0, plain.aperture.flux_ujy) + 3 * plain.aperture.independent_pixel_uncertainty_ujy
+    )
+
+
+def test_missing_variance_preserves_flux_without_reporting_limit(science_frame):
+    from spherex_reduction.fits_reader import read_observation
+    from spherex_reduction.forced_photometry import measure_fixed_position
+    from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
+
+    frame = science_frame(omit=("VARIANCE",))
+    header = read_observation(frame.path).science_header
+    position = pixel_to_sky(celestial_wcs(header), 16, 16)
+
+    result = measure_fixed_position(frame.path, position, radius=2, annulus=(4, 6), limit_sigma=3)
+
+    assert isfinite(result.aperture.flux_ujy)
+    assert result.aperture.independent_pixel_uncertainty_ujy is None
+    assert result.upper_limit is None
+
+
+@pytest.mark.parametrize("true_flux", [0.0, 12.0])
+def test_gaussian_limit_coverage_under_independent_noise(measurement, true_flux):
+    import numpy as np
+
+    sigma = measurement.independent_pixel_uncertainty_ujy
+    multiplier = 1.645
+    rng = np.random.default_rng(42)
+    samples = rng.normal(true_flux, sigma, 10_000)
+    limits = [
+        gaussian_aperture_upper_limit(
+            replace(measurement, flux_ujy=float(sample)), sigma_multiplier=multiplier
+        )
+        for sample in samples
+    ]
+    coverage = np.mean([limit.flux_ujy >= true_flux for limit in limits])
+    if true_flux == 0:
+        assert coverage == 1
+    else:
+        assert coverage == pytest.approx(limits[0].confidence, abs=0.01)
