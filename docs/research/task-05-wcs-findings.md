@@ -1,15 +1,20 @@
 # Task 5 WCS Coordinate Research
 
-Two SPHEREx Level 2 images round-trip pixel → sky → pixel to within
-6.1 × 10⁻⁷ pixel everywhere on the detector, far inside the proposed
-tolerance of 0.001 pixel. The conventions below are implemented in
+Four SPHEREx Level 2 images, two from pipeline l2b-v20 and two from DR1
+(l2b-v27), round-trip pixel → sky → pixel to within 6.9 × 10⁻⁷ pixel
+everywhere on the detector, far inside the proposed tolerance of 0.001
+pixel. IRSA's MOST times are exposure starts, not midpoints. The
+conventions below are implemented in
 `workers/reduction/spherex_reduction/wcs.py` and tested in `tests/test_wcs.py`.
 
 ## Files examined
 
 Two consecutive exposures of one sequence on detector D2, pipeline version
 l2b-v20 (not DR1). The [Task 4 audit](task-04-fits-structure.md) covers two DR1
-(l2b-v27) files with the same WCS keywords.
+(l2b-v27) files with the same WCS keywords. Sainy repeated the round trip
+and the timing check on two full DR1 frames of 171 Ophelia; see
+[Task 6](task-06-observation-pairs.md#full-frame-dr1-wcs-and-timing-verification)
+and the tables below.
 
 | File | Exposure midpoint (UTC, `DATE-AVG`) |
 | --- | --- |
@@ -44,21 +49,32 @@ TAN keywords, will mismatch detections across epochs by that much.
 
 ## Round-trip accuracy
 
-For each file, 14,404 points (a 17-pixel grid plus the four corners) were sent
-pixel → sky → pixel with Astropy 8.0.3. Astropy inverts the SIP distortion
-iteratively, so this tests the full model.
+Each file's points were sent pixel → sky → pixel with the helpers in
+`wcs.py` (Astropy 8.0.3). Astropy inverts the SIP distortion iteratively,
+so this tests the full model.
 
-| File | Maximum round-trip error (pixel) | In arcseconds |
-| --- | ---: | ---: |
-| 1D2 | 6.1 × 10⁻⁷ | about 4 × 10⁻⁶ |
-| 2D2 | 5.3 × 10⁻⁷ | about 3 × 10⁻⁶ |
+| File | Pipeline | Points | Maximum round-trip error (pixel) | In arcseconds |
+| --- | --- | ---: | ---: | ---: |
+| `2025W17_4B_0001_1D2` | l2b-v20 | 14,404 | 6.1 × 10⁻⁷ | about 4 × 10⁻⁶ |
+| `2025W17_4B_0001_2D2` | l2b-v20 | 14,404 | 5.3 × 10⁻⁷ | about 3 × 10⁻⁶ |
+| `2025W31_1A_0538_4D2` | DR1, l2b-v27 | 14,641 | 5.95 × 10⁻⁷ | about 4 × 10⁻⁶ |
+| `2025W31_2A_0552_1D2` | DR1, l2b-v27 | 14,641 | 6.89 × 10⁻⁷ | about 4 × 10⁻⁶ |
+
+The l2b-v20 rows use a 17-pixel grid plus the four corners; the DR1 rows,
+measured by Sainy, use a 17-pixel grid that includes every detector edge.
+The DR1 result closes the earlier open point that the measurement had only
+been made on l2b-v20 files.
+
+This checks that each WCS inverts consistently. It does not measure
+absolute astrometry or how well two epochs register; those belong to
+tasks 13 and A11.
 
 **Proposed tolerance: 0.001 pixel (about 0.006″).** This is three orders of
 magnitude above the measured error and three orders below the scatter in the
 Task 6 cross-epoch check (median 0.588″). It needs Sainy's agreement to become the
 "agreed tolerance" in the task 5 acceptance criteria.
 
-Synthetic tests cover what these two images do not: an image straddling RA
+Synthetic tests cover what these four images do not: an image straddling RA
 0°/360° and an image containing the celestial pole both round-trip within the
 same tolerance.
 
@@ -73,19 +89,30 @@ same tolerance.
 | Epoch for positions | Use `DATE-AVG`, the exposure midpoint; `observation_midpoint` raises if it is missing |
 | Consistency | `MJD-AVG` and `DATE-AVG` agree (60789.751428261 is 18:02:03.40 UTC) |
 
-**Likely explanation of the 58-second offset.** The Task 6 Vesta check found
+**MOST times are exposure starts (confirmed).** The Task 6 Vesta check found
 IRSA MOST times about 58 seconds earlier than the FITS midpoints. Half the
-exposure span is 57.559 s, so MOST likely tabulates the exposure start
-(`DATE-BEG`), not the midpoint. To confirm, compare MOST times with `DATE-BEG`
-for the Vesta and Ophelia files. Until then, convert predictions to `DATE-AVG`
-before comparing them with measured positions (tasks 21 and A12).
+exposure span is 57.559 s, which suggested that MOST tabulates the exposure
+start (`DATE-BEG`). Sainy confirmed it on the two DR1 Ophelia files:
+
+| File | `DATE-BEG` (UTC) | `DATE-AVG` (UTC) | MOST − `DATE-BEG` | MOST − `DATE-AVG` |
+| --- | --- | --- | ---: | ---: |
+| `2025W31_1A_0538_4D2` | 2025-07-30 21:07:24.387 | 2025-07-30 21:08:21.946 | −0.001 s | −57.560 s |
+| `2025W31_2A_0552_1D2` | 2025-08-03 06:27:03.237 | 2025-08-03 06:28:00.796 | −0.001 s | −57.560 s |
+
+`MJD-AVG` agrees with `DATE-AVG` within 0.3 ms in both files. So positions
+predicted by MOST belong to the exposure start. Request predictions at
+`DATE-AVG` (or shift them to it) before comparing them with measured
+positions (tasks 21 and A12). For Ophelia in this pair, the mean rate is
+1893.28″ ÷ 81.327 h = 23.28″ per hour, so the 57.56 s offset moves the
+predicted position by 23.28 × 57.56 ÷ 3600 = 0.37″.
 
 For comparisons with JPL ephemerides, convert UTC to TDB with Astropy
 (`Time.tdb`); the code keeps the header's own scale and never relabels it.
 
 ## Open points
 
-- Sainy to confirm the proposed 0.001-pixel tolerance.
-- Repeat the round-trip check on a DR1 (l2b-v27) file. The WCS keywords match
-  the Task 4 audit, but this measurement used l2b-v20 files.
-- Confirm that MOST times are exposure starts, as above.
+- Sainy to confirm the proposed 0.001-pixel tolerance, so that it becomes the
+  "agreed tolerance" in the Task 5 acceptance criteria.
+
+Closed on 1 December by Sainy's DR1 checks: the round trip on DR1
+(l2b-v27) files, and MOST times being exposure starts.
