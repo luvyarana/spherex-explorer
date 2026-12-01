@@ -1,0 +1,182 @@
+---
+title: SPHEREx Explorer ER Diagram, schema v2 (schema.sql + schema_v2_additions.sql)
+---
+erDiagram
+    SPECTRAL_BAND ||--o{ OBSERVATION : "classifies"
+    OBSERVATION ||--o| SPATIAL_FOOTPRINT : "covers"
+    OBSERVATION ||--o{ COMPARISON_INPUT : "used as"
+    COMPARISON_JOB ||--o{ COMPARISON_INPUT : "takes"
+    COMPARISON_JOB ||--o{ PROCESSING_ARTIFACT : "produces"
+    COMPARISON_INPUT |o--o{ PROCESSING_ARTIFACT : "optionally scopes"
+    COMPARISON_INPUT ||--o{ DETECTION : "yields"
+    COMPARISON_INPUT ||--o{ SOURCE_MEASUREMENT : "is measured in"
+    CANDIDATE_TRACK ||--|{ TRACK_DETECTION : "groups"
+    DETECTION ||--o{ TRACK_DETECTION : "supports"
+    CANDIDATE_TRACK ||--o{ CANDIDATE_REVIEW : "is reviewed in"
+    PROCESSING_ARTIFACT ||--o{ DIFFERENCE_RESIDUAL : "contains"
+    DIFFERENCE_RESIDUAL ||--o{ RESIDUAL_DETECTION : "is supported by"
+    DETECTION ||--o{ RESIDUAL_DETECTION : "supports"
+    SOURCE |o--o{ SOURCE_MEASUREMENT : "fixed target of"
+    CANDIDATE_TRACK |o--o{ SOURCE_MEASUREMENT : "moving target of"
+    DETECTION |o--o{ SOURCE_MEASUREMENT : "same-image detection for"
+
+    SPECTRAL_BAND {
+        int band_id PK
+        text band_name UK
+        double wavelength_min_um
+        double wavelength_max_um
+    }
+
+    OBSERVATION {
+        bigint observation_id PK
+        text archive_id UK "full product name (decision 1)"
+        int band_id FK
+        timestamptz observation_time "DATE-AVG, UTC"
+        double ra_center_deg
+        double dec_center_deg
+        text data_product
+        text fits_uri "not unique"
+        text data_release "v2"
+        text sha256 "v2"
+        timestamptz retrieved_at "v2"
+        text native_time "v2, header value"
+        text native_time_scale "v2"
+    }
+
+    SPATIAL_FOOTPRINT {
+        bigint footprint_id PK
+        bigint observation_id FK, UK "at most one per observation"
+        polygon sky_region "planar ra-dec approximation"
+    }
+
+    COMPARISON_JOB {
+        bigint job_id PK
+        timestamptz created_at
+        text status "queued, running, retrying, succeeded, rejected, failed"
+        jsonb parameters "opaque snapshot"
+        text error_message
+        text job_type "v2: ingest, comparison, measurement"
+        text reason_code "v2"
+        int attempt_count "v2"
+        uuid lease_token "v2, only while running"
+        timestamptz lease_expires_at "v2"
+        text execution_signature "v2, unique among succeeded jobs"
+    }
+
+    COMPARISON_INPUT {
+        bigint job_id PK, FK "composite PK part 1"
+        bigint observation_id PK, FK "composite PK part 2"
+        int input_order "UNIQUE with job_id; 1 = reference"
+        text plane_selector PK "v2, composite PK part 3"
+    }
+
+    PROCESSING_ARTIFACT {
+        bigint artifact_id PK
+        bigint job_id FK
+        bigint observation_id FK "nullable; composite FK to COMPARISON_INPUT"
+        text artifact_type "CHECK enum"
+        text storage_uri UK
+        timestamptz created_at
+        text plane_selector FK "v2, primary for job-level artifacts"
+        text sha256 "v2"
+    }
+
+    DETECTION {
+        bigint detection_id PK
+        bigint job_id FK "composite FK to COMPARISON_INPUT"
+        bigint observation_id FK "composite FK to COMPARISON_INPUT"
+        double x_pixel "native grid, 0-based"
+        double y_pixel "native grid, 0-based"
+        double flux
+        double flux_uncertainty
+        double positional_uncertainty "pixels"
+        text plane_selector FK "v2, composite FK part 3"
+        double ra_deg "v2, ICRS"
+        double dec_deg "v2, ICRS"
+        double sigma_ra_arcsec "v2"
+        double sigma_dec_arcsec "v2"
+        double ra_dec_corr "v2"
+    }
+
+    CANDIDATE_TRACK {
+        bigint track_id PK
+        text candidate_status "CHECK enum"
+        text classification "CHECK enum"
+        double estimated_motion_ra "stored fit, arcsec per hour"
+        double estimated_motion_dec "stored fit, arcsec per hour"
+        double motion_sigma_ra "v2"
+        double motion_sigma_dec "v2"
+        double fit_reduced_chi2 "v2"
+        int quality_flags "v2"
+    }
+
+    TRACK_DETECTION {
+        bigint track_id PK, FK "composite PK part 1"
+        bigint detection_id PK, FK "composite PK part 2"
+        double match_distance "arcsec, nullable"
+        double match_score "chi-square, nullable"
+    }
+
+    CANDIDATE_REVIEW {
+        bigint review_id PK
+        bigint track_id FK
+        text reviewer
+        text decision "confirm, reject, inconclusive"
+        text rationale
+        text evidence_uri
+        timestamptz reviewed_at "append-only table"
+    }
+
+    SOURCE {
+        bigint source_id PK
+        double ra_deg "fixed ICRS position"
+        double dec_deg
+        timestamptz created_at
+    }
+
+    DIFFERENCE_RESIDUAL {
+        bigint residual_id PK
+        bigint artifact_id FK "composite FK to PROCESSING_ARTIFACT"
+        bigint job_id FK "copy of the artifact's job"
+        text artifact_type FK "difference_fits or significance_fits"
+        double x_pixel
+        double y_pixel
+        double ra_deg
+        double dec_deg
+        double peak_z "signed"
+        double signed_flux
+        double flux_uncertainty
+        int npix
+        int quality_flags
+        timestamptz created_at
+    }
+
+    RESIDUAL_DETECTION {
+        bigint residual_id PK, FK "composite FK with job_id"
+        bigint detection_id PK, FK "composite FK with job_id"
+        bigint job_id FK "same job on both sides"
+    }
+
+    SOURCE_MEASUREMENT {
+        bigint measurement_id PK
+        bigint job_id FK "composite FK to COMPARISON_INPUT"
+        bigint observation_id FK
+        text plane_selector FK
+        bigint source_id FK "exactly one of source_id, track_id"
+        bigint track_id FK
+        bigint detection_id FK "same observation and plane"
+        text method "aperture, psf, forced_fixed, forced_track"
+        double ra_deg
+        double dec_deg
+        double aperture_radius_pix
+        double flux "signed"
+        text flux_unit
+        text uncertainty_status "measured or unavailable"
+        double flux_uncertainty
+        boolean is_upper_limit
+        double limit_sigma
+        text wavelength_source
+        double effective_wavelength_um
+        int quality_flags
+        timestamptz created_at
+    }

@@ -111,3 +111,42 @@ jobs:
       # (still v1 here), so the diagram is compared with what PostgreSQL holds.
       - name: Check the ER diagram and the live database agree
         run: python3 check_consistency.py
+
+      # Schema v2 additions. The upgrade runs on the database the v1 tests
+      # just filled, so it is tested on real rows.
+      - name: Upgrade to v2 and run the v2 tests
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v2.sql
+
+      - name: Check the v2 ER diagram and the live v2 database agree
+        run: python3 check_consistency.py --mmd SPHEREx_ER_v2.mmd
+
+      - name: Run the v2 concurrency tests (two sessions at once)
+        run: bash test_schema_v2_concurrency.sh
+
+      - name: Upgrade legacy v1 rows (failed jobs with no error text)
+        env:
+          PGDATABASE: spherex_upgrade_test
+        run: |
+          createdb spherex_upgrade_test
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v2_upgrade.sql
+
+      - name: Roll back v2 to v1 and rerun the v1 tests
+        env:
+          PGDATABASE: spherex_rollback_test
+        run: |
+          createdb spherex_rollback_test
+          psql -X -v ON_ERROR_STOP=1 -f schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v2_rollback.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema.sql
+
+      - name: Roll back while another session is writing (two sessions)
+        env:
+          PGDATABASE: spherex_rollback_concurrency_test
+        run: |
+          createdb spherex_rollback_concurrency_test
+          psql -X -v ON_ERROR_STOP=1 -f schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
+          bash test_schema_v2_rollback_concurrency.sh

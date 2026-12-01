@@ -228,11 +228,20 @@ def main():
         default=os.environ.get("PGDATABASE", "postgres"),
         help="PostgreSQL database name",
     )
+    parser.add_argument(
+        "--mmd",
+        default="SPHEREx_ER.mmd",
+        help="Mermaid diagram to check (default: the v1 diagram). Use SPHEREx_ER_v2.mmd "
+        "against a live v2 database; --static reads schema.sql only, so it checks v1.",
+    )
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    mmd_path = os.path.join(base_dir, "SPHEREx_ER.mmd")
+    mmd_path = os.path.join(base_dir, args.mmd)
     sql_path = os.path.join(base_dir, "schema.sql")
+    if args.static and args.mmd != "SPHEREx_ER.mmd":
+        print("ERROR: --static checks schema.sql (v1) only; check other diagrams live.")
+        sys.exit(2)
 
     try:
         ents = parse_mermaid(mmd_path)
