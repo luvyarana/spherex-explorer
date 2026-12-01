@@ -1,0 +1,82 @@
+"""Pixel <-> sky coordinate helpers for SPHEREx Level 2 images (tracker task 5).
+
+Conventions (checked against SPHEREx Level 2 headers; see the task 5 findings):
+
+* Pixels are ZERO-BASED, as in NumPy and Astropy's ``pixel_to_world``: the centre
+  of the first pixel is (0, 0). FITS keywords such as CRPIX are one-based, so FITS
+  pixel ``CRPIX`` is zero-based pixel ``CRPIX - 1``.
+* ``x`` is the FITS axis 1 (columns) and ``y`` is FITS axis 2 (rows), so a NumPy
+  array is indexed ``image[y, x]``.
+* Sky coordinates are ICRS, in degrees. RA is always returned in [0, 360).
+* Only the celestial WCS is used here. SPHEREx images also carry a spectral WCS
+  under the alternate key ``W`` (local wavelength); that is handled elsewhere.
+* SIP distortion terms in the header are kept, so positions include the optical
+  distortion of the detector.
+* Times come from ``DATE-AVG`` (exposure midpoint) in the scale named by
+  ``TIMESYS``.
+"""
+
+from __future__ import annotations
+
+import warnings
+
+import numpy as np
+from astropy.coordinates import SkyCoord
+from astropy.io import fits
+from astropy.time import Time
+from astropy.wcs import WCS, FITSFixedWarning
+
+#: Agreed round-trip tolerance for pixel -> sky -> pixel, in pixels. At the
+#: SPHEREx scale of about 6.14 arcsec per pixel this is about 0.006 arcsec, far
+#: below the centroid uncertainties the tracker expects.
+ROUND_TRIP_TOLERANCE_PIX = 1e-3
+
+
+def celestial_wcs(header: fits.Header) -> WCS:
+    """Return the celestial (RA/Dec) WCS of an image header, SIP distortion included.
+
+    Raises ``ValueError`` if the header has no celestial axes or a frame other
+    than ICRS.
+    """
+    with warnings.catch_warnings():
+        # SPHEREx headers trigger harmless "fixed" notices (for example date formats).
+        warnings.simplefilter("ignore", FITSFixedWarning)
+        wcs = WCS(header).celestial
+    if wcs.naxis != 2 or not wcs.has_celestial:
+        raise ValueError("header has no celestial WCS")
+    frame = (wcs.wcs.radesys or "ICRS").strip().upper()
+    if frame != "ICRS":
+        raise ValueError(f"expected an ICRS celestial frame, found {frame!r}")
+    return wcs
+
+
+def pixel_to_sky(wcs: WCS, x, y) -> SkyCoord:
+    """Convert zero-based pixel positions to ICRS sky coordinates."""
+    sky = wcs.pixel_to_world(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
+    return sky.icrs
+
+
+def sky_to_pixel(wcs: WCS, sky: SkyCoord) -> tuple[np.ndarray, np.ndarray]:
+    """Convert sky coordinates to zero-based pixel positions ``(x, y)``."""
+    x, y = wcs.world_to_pixel(sky.icrs)
+    return np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+
+
+def round_trip_error_pix(wcs: WCS, x, y) -> np.ndarray:
+    """Distance in pixels between (x, y) and the same points sent to the sky and back."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    x2, y2 = sky_to_pixel(wcs, pixel_to_sky(wcs, x, y))
+    return np.hypot(x2 - x, y2 - y)
+
+
+def observation_midpoint(header: fits.Header) -> Time:
+    """Return the exposure midpoint (``DATE-AVG``) in the time scale named by ``TIMESYS``.
+
+    Raises ``KeyError`` if ``DATE-AVG`` is missing, so a missing time is never
+    silently replaced by another keyword.
+    """
+    if "DATE-AVG" not in header:
+        raise KeyError("DATE-AVG (exposure midpoint) is missing from the header")
+    scale = str(header.get("TIMESYS", "UTC")).strip().lower()
+    return Time(header["DATE-AVG"], format="isot", scale=scale)
