@@ -91,7 +91,6 @@ def measure_light_curve_point(
     comparison = None
     if (
         data_release
-        and limit is None
         and aperture.wavelength_um is not None
         and aperture.bandwidth_um is not None
     ):
@@ -136,7 +135,7 @@ class LightCurve:
 
 
 def assemble_light_curve(points: Iterable[LightCurvePoint]) -> LightCurve:
-    """Group explicit keys and measured epochs with pairwise A20 compatibility.
+    """Group explicit keys, measurements, and limits with pairwise A20 compatibility.
 
     Keep masked and uncovered epochs in time order. Missing passband metadata
     leaves a point unassigned, so it cannot be mistaken for a comparable sample.
@@ -147,7 +146,10 @@ def assemble_light_curve(points: Iterable[LightCurvePoint]) -> LightCurve:
     for point in sorted(points, key=lambda p: (p.observation_time, p.archive_id, p.plane_selector)):
         if point.passband_key:
             groups[point.passband_key].append(point)
-        elif point.status is LightCurveStatus.MEASURED and point.comparison_measurement is not None:
+        elif (
+            point.status in (LightCurveStatus.MEASURED, LightCurveStatus.UPPER_LIMIT)
+            and point.comparison_measurement is not None
+        ):
             for members in automatic:
                 if all(
                     compatibility(
