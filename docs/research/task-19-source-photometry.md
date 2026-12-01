@@ -39,7 +39,7 @@ with flux set for SNR 20:
 | Median flux error | +0.8% | 2% |
 | Position scatter | 0.065 px | |
 | Position pull width (error / reported σ) | 0.97 | 1 |
-| Flux pull width | **1.13** | 1 |
+| Flux pull width | 1.04 ± 0.03 (800 sources; 1.13 before the background term) | 1 |
 
 Other tests:
 - **Bright sources:** recovered to 0.01 px and 0.5%, starting 0.8 px off.
@@ -49,12 +49,15 @@ Other tests:
 - **Masked pixel:** a hot pixel rejected by the flags does not move the fit.
 - **No variance:** uncertainties are reported as unavailable, not zero.
 
-## Known limit
+## Background uncertainty (fixed)
 
-Flux uncertainties are about 13% too small (pull width 1.13). The likely
-cause is that the fit treats the local background as exact, leaving out the
-noise of the annulus median. Fix before significance is shown: add the
-background term, as A17 does with its π/2 factor.
+The first version gave flux uncertainties about 13% too small (pull width
+1.13). The fit subtracts the annulus median as if it were exact. If the
+background is off by δb, the fitted flux moves by −δb · ΣP / ΣP², where P is
+the unit PSF over the fit box. The median of n independent pixels has
+variance (π/2) σ²/n. Adding (ΣP/ΣP²)² · (π/2) σ²_sky / n_sky to the fit
+variance brings the pull width to 1.04 ± 0.03 over 800 sources. The test now
+requires 1.0 ± 0.08.
 
 This uses a Gaussian model matching the injected sources. On real data the
 ePSF option applies; checking it against A17's ePSF-corrected aperture flux

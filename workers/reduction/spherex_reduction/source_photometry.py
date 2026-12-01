@@ -79,6 +79,37 @@ def _finite(value) -> float | None:
     return value if np.isfinite(value) else None
 
 
+def _background_flux_variance(model, x, y, fit_size, mask, variance, annulus) -> float | None:
+    """Flux variance from the uncertainty of the local background.
+
+    The fit subtracts the annulus median as if it were exact. If it is off by
+    db, the fitted flux moves by -db * sum(P) / sum(P^2), with P the unit-flux
+    PSF over the fit box. The median of n independent pixels has variance
+    (pi / 2) * sigma^2 / n.
+    """
+    ny, nx = mask.shape
+    half = fit_size // 2
+    cx, cy = int(round(x)), int(round(y))
+    yy, xx = np.mgrid[cy - half : cy + half + 1, cx - half : cx + half + 1]
+    inside = (xx >= 0) & (xx < nx) & (yy >= 0) & (yy < ny)
+    unit_psf = model.copy()
+    unit_psf.flux = 1.0
+    unit_psf.x_0, unit_psf.y_0 = x, y
+    p = np.where(inside, unit_psf(xx, yy), 0.0)
+    p = p[inside & ~mask[np.clip(yy, 0, ny - 1), np.clip(xx, 0, nx - 1)]]
+    reach = int(np.ceil(annulus[1])) + 1  # a cutout, not the whole image
+    y0, y1 = max(cy - reach, 0), min(cy + reach + 1, ny)
+    x0, x1 = max(cx - reach, 0), min(cx + reach + 1, nx)
+    gy, gx = np.mgrid[y0:y1, x0:x1]
+    r = np.hypot(gx - x, gy - y)
+    ring = (r >= annulus[0]) & (r <= annulus[1]) & ~mask[y0:y1, x0:x1]
+    if not ring.any() or not np.sum(p**2) > 0:
+        return None
+    sky_variance = float(np.median(variance[y0:y1, x0:x1][ring]))
+    leverage = float(np.sum(p) / np.sum(p**2))
+    return leverage**2 * (np.pi / 2) * sky_variance / int(ring.sum())
+
+
 def measure_sources(
     observation: FitsObservation,
     positions: list[tuple[float, float]],
@@ -100,6 +131,7 @@ def measure_sources(
     if observation.flags is not None and observation.flags_header is not None:
         mask |= reject_mask(observation.flags, flag_bits(observation.flags_header))
     error = None
+    variance = None
     if observation.variance is not None and observation.variance_header is not None:
         variance_unit = u.Unit(observation.variance_header.get("BUNIT", ""), parse_strict="silent")
         if variance_unit.is_equivalent(unit**2):
@@ -141,6 +173,9 @@ def measure_sources(
         # local pixel solid angle gives a flux density
         scale = (unit * local_pixel_solid_angle(wcs, x, y)).to_value(u.uJy)
         flux_err = _finite(row["flux_err"]) if error is not None else None
+        if flux_err is not None:
+            extra = _background_flux_variance(model, x, y, fit_size, mask, variance, annulus)
+            flux_err = None if extra is None else float(np.sqrt(flux_err**2 + extra))
         results.append(
             SourceMeasurement(
                 x_pixel=x,
