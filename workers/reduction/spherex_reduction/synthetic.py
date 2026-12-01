@@ -10,7 +10,12 @@ from astropy.time import Time
 
 from spherex_reduction.fits_reader import FitsObservation, read_observation
 from spherex_reduction.quality import flag_bits, noise_arrays
-from spherex_reduction.wcs import celestial_wcs, observation_midpoint, pixel_to_sky, sky_to_pixel
+from spherex_reduction.wcs import (
+    celestial_wcs,
+    local_pixel_solid_angle,
+    observation_midpoint,
+    sky_to_pixel,
+)
 
 
 @dataclass(frozen=True)
@@ -86,12 +91,7 @@ def inject_epoch(
         )
         usable_fraction = float(profile[noise.valid].sum())
     unit = u.Unit(observation.science_header["BUNIT"])
-    center = pixel_to_sky(wcs, x, y)
-    neighbors = pixel_to_sky(wcs, [x + 0.5, x - 0.5, x, x], [y, y, y + 0.5, y - 0.5])
-    east, north = center.spherical_offsets_to(neighbors)
-    offsets = np.vstack([east.rad, north.rad])
-    jacobian = np.column_stack([offsets[:, 0] - offsets[:, 1], offsets[:, 2] - offsets[:, 3]])
-    solid_angle = abs(np.linalg.det(jacobian)) * u.sr
+    solid_angle = local_pixel_solid_angle(wcs, x, y)
     flux_ujy = (signal_sum * unit * solid_angle).to_value(u.uJy)
     midpoint = observation_midpoint(observation.science_header)
     injected = replace(observation, science=science)
