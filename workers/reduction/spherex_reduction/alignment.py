@@ -136,12 +136,20 @@ def _snap(fraction: np.ndarray) -> np.ndarray:
     return np.where(fraction > 1 - EDGE_SLACK_PIX, 1.0, fraction)
 
 
-def resample(item: AlignmentInput, grid: Grid) -> AlignedImage:
-    """Resample one input onto ``grid`` (bilinear, WCS to WCS, SIP included)."""
+def resample(
+    item: AlignmentInput, grid: Grid, offset: tuple[float, float] = (0.0, 0.0)
+) -> AlignedImage:
+    """Resample one input onto ``grid`` (bilinear, WCS to WCS, SIP included).
+
+    ``offset`` (dx, dy), in the input's pixels, is added to every predicted
+    position: the star-based refinement from task A11. The WCS is not edited.
+    """
     ny, nx = grid.shape
     gy, gx = np.mgrid[0:ny, 0:nx].astype(float)
     ra, dec = grid.wcs.all_pix2world(gx, gy, 0)
     u, v = item.wcs.all_world2pix(ra, dec, 0, tolerance=1e-8, maxiter=50, quiet=True)
+    u = u + offset[0]
+    v = v + offset[1]
 
     sy, sx = item.shape
     # A pixel -> sky -> pixel round trip lands up to ~1e-12 px off an exact
