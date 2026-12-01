@@ -38,6 +38,7 @@ class LightCurvePoint:
     bandwidth_um: float | None = None
     wavelength_provenance: str | None = None
     response_provenance: str | None = None
+    limit_confidence: float | None = None  # nominal one-sided Gaussian probability
 
 
 def measure_light_curve_point(
@@ -89,6 +90,7 @@ def measure_light_curve_point(
         ),
         upper_limit_ujy=limit.flux_ujy if limit is not None else None,
         limit_sigma=limit.sigma_multiplier if limit is not None else None,
+        limit_confidence=limit.confidence if limit is not None else None,
         flux_method="epsf_corrected_aperture" if corrected else "aperture",
         wavelength_um=aperture.wavelength_um,
         bandwidth_um=aperture.bandwidth_um,

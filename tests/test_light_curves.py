@@ -59,6 +59,8 @@ def test_fits_light_curve_preserves_measured_flux_and_gap_statuses(science_frame
     assert limit.flux_ujy == measured.flux_ujy
     assert limit.flux_method == "aperture"
     assert limit.limit_sigma == 3
+    assert limit.limit_confidence == pytest.approx(0.9986501)
+    assert measured.limit_confidence is None
     assert limit.upper_limit_ujy == pytest.approx(
         max(0, measured.flux_ujy) + 3 * measured.flux_uncertainty_ujy
     )
@@ -117,6 +119,7 @@ def test_missing_variance_keeps_measured_flux_when_limit_is_requested(science_fr
     assert point.status is LightCurveStatus.MEASURED
     assert point.flux_ujy is not None
     assert point.flux_uncertainty_ujy is point.upper_limit_ujy is point.limit_sigma is None
+    assert point.limit_confidence is None
 
 
 def test_ophelia_corrected_flux_and_limit_share_provenance():
@@ -140,6 +143,7 @@ def test_ophelia_corrected_flux_and_limit_share_provenance():
     assert result.flux_ujy == pytest.approx(6224.49, abs=0.1)
     assert result.flux_uncertainty_ujy == pytest.approx(129.58, abs=0.05)
     assert result.limit_sigma == 3
+    assert result.limit_confidence == pytest.approx(0.9986501)
     expected_limit = result.flux_ujy + 3 * result.flux_uncertainty_ujy
     assert result.upper_limit_ujy == pytest.approx(expected_limit)
     assert result.wavelength_provenance == "IMAGE alternate WCS W / WCS-WAVE"

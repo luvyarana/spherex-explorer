@@ -11,7 +11,8 @@ not establish passband compatibility.
 
 Masked and uncovered epochs stay visible without flux. Invalid input still
 raises an error. Upper-limit points retain the signed flux and matching
-uncertainty alongside the separate limit and its sigma multiplier. The flux
+uncertainty alongside the separate limit, its sigma multiplier, and its nominal
+one-sided Gaussian confidence. The flux
 method identifies whether the values are aperture sums or ePSF-corrected.
 A18 uses `max(0, flux) + k × uncertainty` for its provisional upper limit.
 
