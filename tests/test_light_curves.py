@@ -199,3 +199,11 @@ def test_automatic_groups_require_all_pairs_to_be_compatible():
     curve = assemble_light_curve([other_release, third, second, first, limit])
     assert tuple(curve.passbands.values()) == ((first, second, limit), (third,), (other_release,))
     assert curve.unassigned == ()
+    assert list(curve.passbands) == ["auto:001", "auto:002", "auto:003"]
+
+    # with ten or more groups the labels still sort in creation (time) order
+    many = [point(f"R{k}", f"2025-08-{k + 1:02d}", calibration=f"rel{k}/l2b/1") for k in range(11)]
+    labels = list(assemble_light_curve(many).passbands)
+    assert labels == [f"auto:{k:03d}" for k in range(1, 12)]
+    firsts = [members[0].archive_id for members in assemble_light_curve(many).passbands.values()]
+    assert firsts == [f"R{k}" for k in range(11)]

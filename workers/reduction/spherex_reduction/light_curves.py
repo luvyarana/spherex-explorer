@@ -165,7 +165,7 @@ def assemble_light_curve(points: Iterable[LightCurvePoint]) -> LightCurve:
         else:
             unassigned.append(point)
     for index, members in enumerate(automatic, start=1):
-        key = f"auto:{index}"
+        key = f"auto:{index:03d}"  # zero-padded so auto:010 sorts after auto:002
         while key in groups:
             key += ":auto"
         groups[key] = members
