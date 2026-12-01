@@ -85,3 +85,44 @@ def test_fits_aperture_without_spectral_table(science_frame):
     assert result.wavelength_um is None
     assert result.bandwidth_um is None
     assert result.wavelength_provenance is None
+
+
+def test_epsf_correction_recovers_injected_signal(science_frame):
+    from astropy.io import fits
+
+    from spherex_reduction.epsf import local_epsf
+
+    frame = science_frame(bad_pixels=((16, 19),))
+    observation = read_observation(frame.path)
+    wcs = celestial_wcs(observation.science_header)
+    x, y = 16.2, 16.3
+    position = pixel_to_sky(wcs, x, y)
+    coordinates = (np.arange(25) - 12) / 2
+    kernel = np.exp(-(coordinates[:, None] ** 2 + coordinates**2) / 8)
+    columns = [
+        fits.Column(name=name, format=fmt, array=[value])
+        for name, fmt, value in (
+            ("XCENTER", "D", x),
+            ("YCENTER", "D", y),
+            ("BINX", "J", 3),
+            ("BINY", "J", 4),
+        )
+    ]
+    columns.append(fits.Column(name="EPSF", format="625D", dim="(25,25)", array=[kernel]))
+    epsf = fits.BinTableHDU.from_columns(columns)
+    epsf.header["OVSMPX"] = epsf.header["OVSMPY"] = 2
+    yy, xx = np.indices(observation.science.shape)
+    profile = local_epsf(epsf, x, y).model(xx, yy)
+    observation = replace(observation, science=5 + 50 * profile / profile.sum())
+
+    measurement = measure_aperture(observation, position, radius=2, annulus=(3, 5), epsf=epsf)
+
+    area = (6 * u.arcsec).to_value(u.rad) ** 2 * u.sr
+    expected = (50 * u.MJy / u.sr * area).to_value(u.uJy)
+    assert measurement.epsf_zone == (3, 4)
+    assert 0 < measurement.epsf_throughput < 1
+    assert measurement.flux_ujy < expected
+    assert measurement.corrected_flux_ujy == pytest.approx(expected, rel=1e-6)
+    assert measurement.corrected_independent_pixel_uncertainty_ujy == pytest.approx(
+        measurement.independent_pixel_uncertainty_ujy / measurement.epsf_throughput
+    )

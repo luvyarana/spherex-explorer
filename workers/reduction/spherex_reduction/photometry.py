@@ -28,6 +28,10 @@ class ApertureMeasurement:
     bandwidth_um: float | None = None
     wavelength_provenance: str | None = None
     response_provenance: str | None = None
+    epsf_throughput: float | None = None
+    epsf_zone: tuple[int, int] | None = None
+    corrected_flux_ujy: float | None = None
+    corrected_independent_pixel_uncertainty_ujy: float | None = None
 
 
 def measure_aperture(
@@ -36,11 +40,14 @@ def measure_aperture(
     *,
     radius: float,
     annulus: tuple[float, float],
+    epsf: fits.BinTableHDU | None = None,
 ) -> ApertureMeasurement:
     """Sum background-subtracted pixels with centers inside the aperture.
 
     The result is an aperture sum without a PSF correction. Sky uses the
     mean of usable annulus pixels. A masked aperture is refused.
+    Pass the full-detector EPSF extension for a separate model-corrected
+    estimate. Its uncertainty excludes uncertainty in the ePSF itself.
     """
     inner, outer = annulus
     if not (0 < radius < inner < outer and np.isfinite(outer)):
@@ -88,7 +95,7 @@ def measure_aperture(
                 total = variance[aperture].sum(dtype=float)
                 total += (n_aperture / n_sky) ** 2 * variance[sky].sum(dtype=float)
                 uncertainty = float(np.sqrt(total) * scale)
-    return ApertureMeasurement(
+    result = ApertureMeasurement(
         float(signal * scale),
         background * unit,
         radius,
@@ -98,6 +105,38 @@ def measure_aperture(
         uncertainty,
     )
 
+    if epsf is None:
+        return result
+
+    from spherex_reduction.epsf import local_epsf
+
+    local = local_epsf(epsf, x, y)
+    model = local.model
+    bounds = model.bounding_box
+    (y_min, y_max), (x_min, x_max) = bounds.bounding_box(order="C")
+    model_x = np.arange(np.ceil(x_min), np.floor(x_max) + 1)
+    model_y = np.arange(np.ceil(y_min), np.floor(y_max) + 1)
+    total_signal = model(model_x[None, :], model_y[:, None]).sum()
+    model_cut = model(xx[None, :], yy[:, None])
+    recovered_signal = model_cut[aperture].sum() - n_aperture * model_cut[sky].mean()
+    if not (
+        np.isfinite(total_signal)
+        and np.isfinite(recovered_signal)
+        and total_signal > 0
+        and recovered_signal > 0
+    ):
+        raise ValueError("The local ePSF has no usable aperture throughput.")
+    throughput = float(recovered_signal / total_signal)
+    return replace(
+        result,
+        epsf_throughput=throughput,
+        epsf_zone=(local.bin_x, local.bin_y),
+        corrected_flux_ujy=result.flux_ujy / throughput,
+        corrected_independent_pixel_uncertainty_ujy=(
+            None if uncertainty is None else uncertainty / throughput
+        ),
+    )
+
 
 def measure_fits_aperture(
     path: str | Path,
@@ -105,11 +144,20 @@ def measure_fits_aperture(
     *,
     radius: float,
     annulus: tuple[float, float],
+    correct_epsf: bool = False,
 ) -> ApertureMeasurement:
     """Measure a FITS aperture and include local spectral coordinates when present."""
     observation = read_observation(path)
-    result = measure_aperture(observation, position, radius=radius, annulus=annulus)
     with fits.open(path, lazy_load_hdus=True) as hdus:
+        if correct_epsf and "EPSF" not in hdus:
+            raise ValueError("Aperture correction requires an embedded EPSF extension.")
+        result = measure_aperture(
+            observation,
+            position,
+            radius=radius,
+            annulus=annulus,
+            epsf=hdus["EPSF"] if correct_epsf else None,
+        )
         if "WCS-WAVE" not in hdus:
             return result
         header = observation.science_header.copy()
