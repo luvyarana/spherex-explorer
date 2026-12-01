@@ -45,7 +45,7 @@ def measure_aperture(
     """Sum background-subtracted pixels with centers inside the aperture.
 
     The result is an aperture sum without a PSF correction. Sky uses the
-    mean of usable annulus pixels. A masked aperture is refused.
+    median of usable annulus pixels. A masked aperture is refused.
     Pass the full-detector EPSF extension for a separate model-corrected
     estimate. Its uncertainty excludes uncertainty in the ePSF itself.
     """
@@ -81,7 +81,7 @@ def measure_aperture(
     if not sky.any():
         raise ValueError("No usable pixels in the sky annulus.")
 
-    background = np.mean(image[sky], dtype=np.float64)
+    background = np.median(image[sky].astype(float))
     signal = np.sum(image[aperture] - background, dtype=np.float64)
     scale = (unit * local_pixel_solid_angle(wcs, x, y)).to_value(u.uJy)
     n_aperture, n_sky = int(aperture.sum()), int(sky.sum())
@@ -93,7 +93,7 @@ def measure_aperture(
             selected = variance[aperture | sky]
             if np.all(np.isfinite(selected) & (selected > 0)):
                 total = variance[aperture].sum(dtype=float)
-                total += (n_aperture / n_sky) ** 2 * variance[sky].sum(dtype=float)
+                total += (np.pi / 2) * (n_aperture / n_sky) ** 2 * variance[sky].sum(dtype=float)
                 uncertainty = float(np.sqrt(total) * scale)
     result = ApertureMeasurement(
         float(signal * scale),
@@ -118,7 +118,7 @@ def measure_aperture(
     model_y = np.arange(np.ceil(y_min), np.floor(y_max) + 1)
     total_signal = model(model_x[None, :], model_y[:, None]).sum()
     model_cut = model(xx[None, :], yy[:, None])
-    recovered_signal = model_cut[aperture].sum() - n_aperture * model_cut[sky].mean()
+    recovered_signal = model_cut[aperture].sum() - n_aperture * np.median(model_cut[sky])
     if not (
         np.isfinite(total_signal)
         and np.isfinite(recovered_signal)
