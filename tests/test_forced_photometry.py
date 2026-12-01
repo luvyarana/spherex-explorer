@@ -141,3 +141,41 @@ def test_track_prediction_uses_midpoint_and_preserves_measurement_options(tmp_pa
         with pytest.raises(ApertureError) as caught:
             module.measure_track_position(path, predict, radius=2.5, annulus=(5, 9))
         assert caught.value is failure
+
+
+def test_track_wrapper_recovers_signal_at_different_epoch_positions(science_frame):
+    import numpy as np
+    from astropy.io import fits
+    from astropy.time import Time
+
+    from spherex_reduction.forced_photometry import measure_track_position
+    from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
+
+    epochs = [("first", "2025-08-03T06:00:00", 12, 14), ("second", "2025-08-03T08:00:00", 20, 18)]
+    expected_positions = {}
+    frames = []
+    for name, midpoint, x, y in epochs:
+        frame = science_frame(name, midpoint=midpoint)
+        with fits.open(frame.path, mode="update") as hdus:
+            hdus["IMAGE"].data[:] = 5
+            hdus["IMAGE"].data[y, x] += 2
+            wcs = celestial_wcs(hdus["IMAGE"].header)
+            expected_positions[Time(midpoint).isot] = pixel_to_sky(wcs, x, y)
+        frames.append(frame)
+
+    results = [
+        measure_track_position(
+            frame.path,
+            lambda time: expected_positions[time.isot],
+            radius=2,
+            annulus=(4, 6),
+            limit_sigma=3,
+        )
+        for frame in frames
+    ]
+    area = (6 * u.arcsec).to_value(u.rad) ** 2 * u.sr
+    truth = (2 * u.MJy / u.sr * area).to_value(u.uJy)
+    for result in results:
+        assert result.measurement.aperture.flux_ujy == pytest.approx(truth, rel=1e-6)
+        assert np.isfinite(result.measurement.upper_limit.flux_ujy)
+    assert results[0].position.separation(results[1].position).arcsec > 40
