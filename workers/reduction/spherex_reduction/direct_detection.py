@@ -16,6 +16,7 @@ class DirectDetection:
     pixel_count: int
     touches_edge: bool = False
     touches_unusable_pixel: bool = False
+    touches_overflow: bool = False
 
 
 def detect_sources(
@@ -36,6 +37,9 @@ def detect_sources(
     neighborhood = np.ones((3, 3), dtype=bool)
     labels, _ = ndimage.label(valid & (snr >= threshold), structure=neighborhood)
     near_unusable = ndimage.binary_dilation(~valid, structure=neighborhood)
+    near_overflow = None
+    if image.overflow is not None:
+        near_overflow = ndimage.binary_dilation(image.overflow, structure=neighborhood)
     height, width = valid.shape
     detections = []
     for label, region in enumerate(ndimage.find_objects(labels), start=1):
@@ -55,6 +59,7 @@ def detect_sources(
                     np.any((x == 0) | (x == width - 1) | (y == 0) | (y == height - 1))
                 ),
                 touches_unusable_pixel=bool(np.any(near_unusable[y, x])),
+                touches_overflow=near_overflow is not None and bool(np.any(near_overflow[y, x])),
             )
         )
     return tuple(detections)

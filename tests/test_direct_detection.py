@@ -40,3 +40,23 @@ def test_edge_flag_checks_the_entire_group_not_only_the_peak(science_frame):
     assert edge.touches_edge
     assert not edge.touches_unusable_pixel
     assert not interior.touches_edge
+
+
+def test_overflow_is_reported_separately_from_other_masked_neighbors(science_frame):
+    original = read_observation(science_frame(bad_pixels=((20, 21),)).path)
+    science = np.full_like(original.science, 5)
+    science[10, 10:12] = [10, 200]
+    science[20, 20] = 10
+    flags = original.flags.copy()
+    header = original.flags_header.copy()
+    header["MSKN0001"] = "OVERFLOW"
+    header["MSKM0001"] = 2
+    flags[10, 11] = 2
+
+    overflow, other = detect_sources(
+        preprocess_image(replace(original, science=science, flags=flags, flags_header=header)),
+        threshold=5,
+    )
+    assert (overflow.peak_x, overflow.peak_y) == (10, 10)
+    assert overflow.touches_overflow and overflow.touches_unusable_pixel
+    assert other.touches_unusable_pixel and not other.touches_overflow

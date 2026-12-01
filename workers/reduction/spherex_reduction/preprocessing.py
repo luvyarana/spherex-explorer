@@ -18,6 +18,7 @@ class PreprocessedImage:
     unit: u.UnitBase
     background: float
     background_pixel_count: int
+    overflow: np.ndarray | None = None
 
 
 def preprocess_image(observation: FitsObservation) -> PreprocessedImage:
@@ -48,4 +49,7 @@ def preprocess_image(observation: FitsObservation) -> PreprocessedImage:
 
     background = float(np.median(observation.science[sky]))
     science = np.where(noise.valid, observation.science.astype(float) - background, np.nan)
-    return PreprocessedImage(science, noise, unit, background, count)
+    overflow = None
+    if "MP_OVERFLOW" in bits:
+        overflow = (observation.flags & (1 << bits["MP_OVERFLOW"])) != 0
+    return PreprocessedImage(science, noise, unit, background, count, overflow)

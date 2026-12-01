@@ -17,7 +17,9 @@ FITS fixtures exercise detection on the science image without a reference
 image. They cover diagonal connectivity, rejection of masked and negative
 peaks, minimum group size, and edge and mask diagnostics.
 
-Saturation and spike diagnostics still need dedicated criteria and fixtures.
+Candidates also report adjacency to pixels marked OVERFLOW by the FITS
+product. This is an overflow diagnostic based on the product flag. Spike
+diagnostics still need dedicated criteria and fixtures.
 Dipole diagnostics and signed residual storage with artifact lineage belong
 to the difference-image path. Real-frame completeness and false-positive
 rates remain to be measured before choosing operating thresholds.
