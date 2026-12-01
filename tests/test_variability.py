@@ -75,3 +75,14 @@ def test_chi_square_is_invariant_under_common_flux_scale(factor):
     assert scaled.mean_flux_ujy == pytest.approx(baseline.mean_flux_ujy * factor)
     assert scaled.chi_squared == pytest.approx(baseline.chi_squared)
     assert scaled.p_value == pytest.approx(baseline.p_value)
+
+
+@pytest.mark.parametrize("minimum", [1, 2.5, float("nan"), float("inf")])
+def test_invalid_epoch_minimum_is_refused(minimum):
+    with pytest.raises(ValueError, match="integer of at least two"):
+        assess_constant_flux([1, 2, 3], [1, 1, 1], min_epochs=minimum)
+
+
+def test_explicit_epoch_minimum_controls_sample_size():
+    assert assess_constant_flux([1, 2], [1, 1], min_epochs=2) is not None
+    assert assess_constant_flux([1, 2, 3], [1, 1, 1], min_epochs=4) is None

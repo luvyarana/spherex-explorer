@@ -1,6 +1,7 @@
 """Test one comparable passband for departures from constant flux."""
 
 from dataclasses import dataclass
+from numbers import Integral
 
 import numpy as np
 from scipy.stats import chi2
@@ -24,8 +25,8 @@ def assess_constant_flux(
     passband. The caller handles masks, missing epochs and upper limits.
     Return None for too few epochs or a statistic outside floating-point range.
     """
-    if min_epochs < 2:
-        raise ValueError("A constant-flux test requires at least two epochs.")
+    if not isinstance(min_epochs, Integral) or min_epochs < 2:
+        raise ValueError("Minimum epoch count must be an integer of at least two.")
     flux = np.asarray(flux_ujy, dtype=float)
     sigma = np.asarray(uncertainty_ujy, dtype=float)
     if flux.ndim != 1 or flux.shape != sigma.shape:
