@@ -15,6 +15,9 @@ them, matching the v2/v2.1 schema:
   ``ra_dec_corr``. The frame is built from unit vectors, so it is the same on
   both sides of RA 0. Exactly at a pole, where east is undefined, east is taken
   as its limit along the RA = 0 meridian (towards RA = 90 deg).
+* **Astrometric floor.** A fitted centroid's formal error ignores PSF-model
+  and pixel-phase systematics. ``ASTROMETRIC_FLOOR_ARCSEC`` is added in
+  quadrature on each sky axis; ``pixel_covariance`` keeps the fitted value.
 * **Residual evidence** (difference-image peaks) links to detections only
   through its processing artifact, and only to detections of the same job: the
   rule the database enforces with composite keys (PR #2).
@@ -124,6 +127,14 @@ class EpochDetection:
         }
 
 
+# Measured on DR1 D2 (Ophelia fields): ~95 isolated SNR 30-300 stars fitted
+# with the ePSF in two exposures scattered 0.18-0.28 arcsec per axis against
+# formal errors of 0.025 arcsec. Floors of 0.142-0.167 arcsec per detection
+# bring the median chi2 to its expected value, for pairs 2 min, 4 min and
+# 81 h apart alike. Provisional; recheck on other detectors.
+ASTROMETRIC_FLOOR_ARCSEC = 0.17
+
+
 def epoch_detection(
     wcs: WCS,
     *,
@@ -135,8 +146,13 @@ def epoch_detection(
     observation_time: Time,
     flux_ujy: float,
     flux_uncertainty_ujy: float,
+    floor_arcsec: float = ASTROMETRIC_FLOOR_ARCSEC,
 ) -> EpochDetection:
-    """Build a record: sky position and covariance from the native centroid."""
+    """Build a record: sky position and covariance from the native centroid.
+
+    ``floor_arcsec`` is added in quadrature to each sky axis (0 keeps the
+    propagated pixel covariance alone).
+    """
     vx, cxy, vy = pixel_covariance
     cov_pix = np.array([[vx, cxy], [cxy, vy]], dtype=float)
     if not np.all(np.isfinite(cov_pix)) or np.any(np.linalg.eigvalsh(cov_pix) < 0):
@@ -144,7 +160,9 @@ def epoch_detection(
     if not (np.isfinite(flux_uncertainty_ujy) and flux_uncertainty_ujy > 0):
         raise ValueError("flux uncertainty must be positive")
     ra, dec, jac = sky_jacobian(wcs, x_pixel, y_pixel)
-    cov_sky = jac @ cov_pix @ jac.T * ARCSEC_PER_RAD**2
+    if not (np.isfinite(floor_arcsec) and floor_arcsec >= 0):
+        raise ValueError("astrometric floor must be finite and non-negative")
+    cov_sky = jac @ cov_pix @ jac.T * ARCSEC_PER_RAD**2 + floor_arcsec**2 * np.eye(2)
     se, sn = np.sqrt(np.diag(cov_sky))
     corr = float(cov_sky[0, 1] / (se * sn)) if se > 0 and sn > 0 else 0.0
     return EpochDetection(

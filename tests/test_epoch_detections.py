@@ -13,6 +13,7 @@ from astropy.time import Time
 from astropy.wcs import WCS
 
 from spherex_reduction.epoch_detections import (
+    ASTROMETRIC_FLOOR_ARCSEC,
     EpochDetection,
     JobDetection,
     ResidualEvidence,
@@ -39,7 +40,7 @@ def tan_wcs(ra, dec, rotation_deg=0.0):
     return w
 
 
-def detect(wcs, x=50.0, y=50.0, cov=(0.04, 0.0, 0.04), name="level2_a12_obs", time=T0):
+def detect(wcs, x=50.0, y=50.0, cov=(0.04, 0.0, 0.04), name="level2_a12_obs", time=T0, floor=0.0):
     return epoch_detection(
         wcs,
         archive_id=name,
@@ -50,6 +51,7 @@ def detect(wcs, x=50.0, y=50.0, cov=(0.04, 0.0, 0.04), name="level2_a12_obs", ti
         observation_time=time,
         flux_ujy=120.0,
         flux_uncertainty_ujy=8.0,
+        floor_arcsec=floor,
     )
 
 
@@ -62,6 +64,19 @@ def test_round_error_maps_to_a_round_sky_error():
     assert d.sigma_ra_arcsec == pytest.approx(expected, rel=1e-5)
     assert d.sigma_dec_arcsec == pytest.approx(expected, rel=1e-5)
     assert d.ra_dec_corr == pytest.approx(0.0, abs=1e-5)
+
+
+def test_astrometric_floor_adds_in_quadrature_on_each_axis():
+    wcs = tan_wcs(150.0, 30.0, rotation_deg=25.0)
+    plain = detect(wcs, cov=(0.09, 0.02, 0.04))
+    floored = detect(wcs, cov=(0.09, 0.02, 0.04), floor=0.17)
+    assert floored.sky_covariance_arcsec2 == pytest.approx(
+        plain.sky_covariance_arcsec2 + 0.17**2 * np.eye(2), rel=1e-9
+    )
+    assert floored.pixel_covariance == plain.pixel_covariance
+    assert detect(wcs).sigma_ra_arcsec < detect(wcs, floor=ASTROMETRIC_FLOOR_ARCSEC).sigma_ra_arcsec
+    with pytest.raises(ValueError):
+        detect(wcs, floor=-0.1)
 
 
 @pytest.mark.parametrize("rotation", [0.0, 30.0, 90.0, 137.0])
