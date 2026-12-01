@@ -9,6 +9,7 @@ from astropy.coordinates import SkyCoord
 from astropy.time import Time
 
 from spherex_reduction.fits_reader import FitsObservation, read_observation
+from spherex_reduction.quality import flag_bits, noise_arrays
 from spherex_reduction.wcs import celestial_wcs, observation_midpoint, pixel_to_sky, sky_to_pixel
 
 
@@ -24,6 +25,7 @@ class InjectedEpoch:
     signal_sum: float
     signal_unit: u.UnitBase
     flux_ujy: float
+    usable_fraction: float | None
 
     @property
     def science(self) -> np.ndarray:
@@ -37,6 +39,7 @@ def inject_epoch(
 
     Signal uses summed native science pixel values. The synthetic profile adds
     no noise. Require its full stamp to fit on finite science pixels.
+    Usable fraction is unavailable when variance or flag data is missing.
     """
     if not sky.isscalar:
         raise ValueError("Injection requires one sky position.")
@@ -67,7 +70,21 @@ def inject_epoch(
     stamp = science[np.ix_(ys, xs)]
     if not np.isfinite(stamp).all():
         raise ValueError("Injection stamp contains nonfinite science pixels.")
-    science[np.ix_(ys, xs)] = stamp + signal_sum * (profile / profile.sum())
+    profile /= profile.sum()
+    science[np.ix_(ys, xs)] = stamp + signal_sum * profile
+    usable_fraction = None
+    if (
+        observation.variance is not None
+        and observation.flags is not None
+        and observation.flags_header is not None
+    ):
+        noise = noise_arrays(
+            stamp,
+            observation.variance[np.ix_(ys, xs)],
+            observation.flags[np.ix_(ys, xs)],
+            flag_bits(observation.flags_header),
+        )
+        usable_fraction = float(profile[noise.valid].sum())
     unit = u.Unit(observation.science_header["BUNIT"])
     center = pixel_to_sky(wcs, x, y)
     neighbors = pixel_to_sky(wcs, [x + 0.5, x - 0.5, x, x], [y, y, y + 0.5, y - 0.5])
@@ -78,4 +95,4 @@ def inject_epoch(
     flux_ujy = (signal_sum * unit * solid_angle).to_value(u.uJy)
     midpoint = observation_midpoint(observation.science_header)
     injected = replace(observation, science=science)
-    return InjectedEpoch(injected, midpoint, sky, x, y, signal_sum, unit, flux_ujy)
+    return InjectedEpoch(injected, midpoint, sky, x, y, signal_sum, unit, flux_ujy, usable_fraction)

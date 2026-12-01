@@ -41,6 +41,7 @@ def test_two_epoch_injection_recovers_flux_and_sky_motion(tmp_path, second_point
         np.testing.assert_array_equal(fits.getdata(path, "IMAGE"), background)
         signal = actual.science - background
         assert (signal >= 0).all()
+        assert actual.usable_fraction is None
         assert actual.signal_sum == flux
         assert actual.signal_unit == u.MJy / u.sr
         pixel_area = (6 * u.arcsec).to_value(u.rad) ** 2 * u.sr
@@ -145,7 +146,7 @@ def test_injected_observation_preserves_auxiliary_planes(tmp_path, injection_fra
     fits.append(
         path,
         np.zeros(image.shape, dtype=np.int32),
-        fits.Header({"EXTNAME": "FLAGS", "MP_SOURCE": 21}),
+        fits.Header({"EXTNAME": "FLAGS", "HIERARCH MP_SOURCE": 21}),
     )
     original = read_observation(path)
     result = inject_epoch(path, pixel_to_sky(wcs, 16, 16), 80).observation
@@ -154,3 +155,26 @@ def test_injected_observation_preserves_auxiliary_planes(tmp_path, injection_fra
     np.testing.assert_array_equal(result.flags, original.flags)
     for name in ("primary_header", "science_header", "variance_header", "flags_header"):
         assert getattr(result, name) == getattr(original, name)
+
+
+def test_usable_fraction_accounts_for_flags_and_variance(tmp_path, injection_frame):
+    wcs, image = injection_frame
+    path = tmp_path / "masked.fits"
+    write_epoch(path, wcs, image)
+    variance = np.ones_like(image)
+    variance[16, 17] = 0
+    flags = np.zeros(image.shape, dtype=np.int32)
+    flags[16, 16] = 1 << 6
+    flags[16, 15] = 1 << 21
+    fits.append(path, variance, fits.Header({"EXTNAME": "VARIANCE"}))
+    fits.append(
+        path,
+        flags,
+        fits.Header({"EXTNAME": "FLAGS", "HIERARCH MP_SOURCE": 21, "HIERARCH MP_NONFUNC": 6}),
+    )
+
+    result = inject_epoch(path, pixel_to_sky(wcs, 16, 16), 80)
+    assert result.science.sum() == pytest.approx(80)
+    rejected_signal = result.science[16, 16:18].sum()
+    assert 0 < result.usable_fraction < 1
+    assert result.usable_fraction == pytest.approx(1 - rejected_signal / 80)
