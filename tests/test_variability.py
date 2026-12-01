@@ -160,3 +160,29 @@ def test_weighted_mean_uncertainty_matches_seeded_measurement_scatter():
     pulls = [(result.mean_flux_ujy - 10) / result.mean_flux_uncertainty_ujy for result in results]
     assert abs(np.mean(pulls)) < 0.08
     assert np.std(pulls, ddof=1) == pytest.approx(1, abs=0.06)
+
+
+def test_light_curve_statistics_keep_passbands_separate_and_exclude_unassigned():
+    from types import SimpleNamespace
+
+    from spherex_reduction.variability import assess_light_curve
+
+    def series(offset):
+        return tuple(
+            SimpleNamespace(
+                archive_id=str(i), status="measured", flux_ujy=offset, flux_uncertainty_ujy=1
+            )
+            for i in range(3)
+        )
+
+    curve = SimpleNamespace(
+        passbands={"a": series(10), "b": series(-5), "short": series(100)[:2]},
+        unassigned=(object(),),
+    )
+    results = assess_light_curve(curve)
+    assert results["a"].mean_flux_ujy == pytest.approx(10)
+    assert results["b"].mean_flux_ujy == pytest.approx(-5)
+    assert results["short"] is None
+    assert len(results) == 3
+    with pytest.raises(ValueError, match="integer of at least two"):
+        assess_light_curve(SimpleNamespace(passbands={}), min_epochs=1)

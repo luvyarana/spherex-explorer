@@ -40,6 +40,11 @@ Unassigned points are excluded from this loop. The result's sample count
 counts only the measured points actually included in the statistic.
 The original series retains its limits and gaps for display.
 
+`assess_light_curve(light_curve)` applies this selection to every passband
+and returns a dictionary keyed by the existing group labels. Groups with
+too few usable epochs remain in the dictionary with value `None`.
+Unassigned points are excluded; fluxes from different groups are never pooled.
+
 ## Seeded verification
 
 Each simulated source has six independent epochs with uncertainties of

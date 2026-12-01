@@ -10,7 +10,7 @@ from scipy.stats import chi2
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from .light_curves import LightCurvePoint
+    from .light_curves import LightCurve, LightCurvePoint
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,22 @@ class ConstantFluxTest:
     degrees_of_freedom: int
     p_value: float
     mean_flux_uncertainty_ujy: float
+
+
+def assess_light_curve(
+    light_curve: "LightCurve", *, min_epochs: int = 3
+) -> dict[str, ConstantFluxTest | None]:
+    """Assess each A21 passband separately; retain None for insufficient series.
+
+    Unassigned points have no validated passband and are excluded.
+    """
+    # Validate even when the light curve contains no passband groups.
+    if not isinstance(min_epochs, Integral) or min_epochs < 2:
+        raise ValueError("Minimum epoch count must be an integer of at least two.")
+    return {
+        key: assess_passband_series(points, min_epochs=min_epochs)
+        for key, points in light_curve.passbands.items()
+    }
 
 
 def assess_passband_series(
