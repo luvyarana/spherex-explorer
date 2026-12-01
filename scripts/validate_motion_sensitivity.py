@@ -15,7 +15,7 @@ import numpy as np
 from astropy.coordinates import SkyCoord
 from astropy.time import Time
 
-from spherex_reduction.association import RateWindow, associate
+from spherex_reduction.association import RateWindow, TangentPlane, associate, hours_between
 from spherex_reduction.epoch_detections import EpochDetection
 from spherex_reduction.motion import estimate_motion
 
@@ -34,6 +34,31 @@ CENTRE = SkyCoord(150, 30, unit="deg")
 # Task 20 isolated, threshold-5 recovery on four DR1 frames (800 attempts per SNR).
 RECOVERY = {6: 756 / 800, 10: 1.0, 20: 1.0}
 RATE_WINDOW = RateWindow(0.5, 300.0)
+SEED_SIGNIFICANCE_SIGMA = 3.0
+
+
+def _seed_clears_rate_floor(a: EpochDetection, b: EpochDetection) -> bool:
+    """Whether a two-epoch seed's conservative speed bound clears the floor."""
+    hours = abs(hours_between(b, a))
+    if hours <= 0:
+        return False
+    plane = TangentPlane(a.ra_deg, a.dec_deg)
+    offset = plane.xy(b) - plane.xy(a)
+    speed = float(np.hypot(*offset) / hours)
+    rate_covariance = (a.sky_covariance_arcsec2 + b.sky_covariance_arcsec2) / hours**2
+    sigma_max = float(np.sqrt(np.linalg.eigvalsh(rate_covariance)[-1]))
+    return speed - SEED_SIGNIFICANCE_SIGMA * sigma_max >= RATE_WINDOW.min_arcsec_per_hour
+
+
+def _track_has_significant_pair(
+    track, allowed_keys: set[str] | frozenset[str] | None = None
+) -> bool:
+    members = [m.detection for m in track.members]
+    if allowed_keys is not None:
+        members = [d for d in members if d.key in allowed_keys]
+    return any(
+        _seed_clears_rate_floor(a, b) for i, a in enumerate(members) for b in members[i + 1 :]
+    )
 
 
 def _detection(epoch: int, source: str, position: SkyCoord, hours: float, sigma: float):
@@ -93,16 +118,23 @@ def run(output: Path, *, trials: int = TRIALS, control_trials: int = CONTROL_TRI
     for snr in SNR_LEVELS:
         for baseline in BASELINES_HOURS:
             false_fields = 0
+            significant_false_fields = 0
             for _ in range(control_trials):
                 detections, _, _ = _scene(
                     rng, snr, baseline, DISPLACEMENTS_ARCSEC[0], include_target=False
                 )
-                false_fields += bool(associate(detections, RATE_WINDOW).tracks)
+                control_tracks = associate(detections, RATE_WINDOW).tracks
+                false_fields += bool(control_tracks)
+                significant_false_fields += any(
+                    _track_has_significant_pair(track) for track in control_tracks
+                )
 
             for displacement in DISPLACEMENTS_ARCSEC:
                 rate = displacement / baseline
                 recovered = 0
                 full = 0
+                significant_recovered = 0
+                significant_full = 0
                 rate_errors = []
                 normalized_rate_errors = []
                 for _ in range(trials):
@@ -117,8 +149,11 @@ def run(output: Path, *, trials: int = TRIALS, control_trials: int = CONTROL_TRI
                     if len(track.keys & target_keys) < 2:
                         continue
                     recovered += 1
+                    seed_significant = _track_has_significant_pair(track, target_keys)
+                    significant_recovered += seed_significant
                     if target_keys <= track.keys:
                         full += 1
+                        significant_full += seed_significant
                     estimate = estimate_motion(track, max_span_hours=baseline + 1e-6)
                     fitted_rate = float(
                         np.hypot(estimate.east_arcsec_per_hour, estimate.north_arcsec_per_hour)
@@ -141,6 +176,12 @@ def run(output: Path, *, trials: int = TRIALS, control_trials: int = CONTROL_TRI
                         "track_completeness_percent": 100 * recovered / trials,
                         "tracks_with_all_3_epochs": full,
                         "all_epoch_completeness_percent": 100 * full / trials,
+                        "tracks_with_significant_target_seed": significant_recovered,
+                        "significant_target_seed_completeness_percent": (
+                            100 * significant_recovered / trials
+                        ),
+                        "all_3_epochs_with_significant_target_seed": significant_full,
+                        "significant_full_trajectory_percent": 100 * significant_full / trials,
                         "median_rate_error_arcsec_per_hour": float(np.median(rate_errors))
                         if rate_errors
                         else "",
@@ -155,13 +196,17 @@ def run(output: Path, *, trials: int = TRIALS, control_trials: int = CONTROL_TRI
                         "stationary_control_trials": control_trials,
                         "stationary_false_track_fields": false_fields,
                         "stationary_false_track_percent": 100 * false_fields / control_trials,
+                        "stationary_false_fields_after_seed_significance": significant_false_fields,
+                        "stationary_false_percent_after_seed_significance": (
+                            100 * significant_false_fields / control_trials
+                        ),
                         "rate_in_default_window": RATE_WINDOW.allows(rate),
                     }
                 )
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+        writer = csv.DictWriter(stream, fieldnames=rows[0].keys(), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
