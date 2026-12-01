@@ -6,6 +6,7 @@ checked against the true motion.
 """
 
 import json
+import os
 from dataclasses import replace
 
 import astropy.units as u
@@ -13,10 +14,18 @@ import numpy as np
 import pytest
 from astropy.coordinates import SkyCoord
 from astropy.time import Time
+from astropy.wcs import WCS
 
 from spherex_reduction.association import GATE_CHI2, associate, chi_square
 from spherex_reduction.epoch_detections import EpochDetection
-from spherex_reduction.review_evidence import FORMAT_VERSION, build_review_packet
+from spherex_reduction.motion import MotionEstimate
+from spherex_reduction.review_evidence import (
+    FORMAT_VERSION,
+    InputPlane,
+    build_review_packet,
+    input_plane,
+    inspect,
+)
 
 T0 = Time("2025-08-03T00:00:00", scale="utc")
 SIGMA = 0.5  # arcsec
@@ -168,3 +177,146 @@ def test_a_two_epoch_track_is_provisional():
     (track,) = associate(detections).tracks
     packet = build_review_packet(track)
     assert packet.dof == 0 and "provisional" in packet.flags
+
+
+# --- masks, flags and review flags -------------------------------------------
+
+BITS = {"MP_NONFUNC": 6, "MP_SOURCE": 21}  # NONFUNC rejects; SOURCE is informational
+N = 300
+
+
+def plane(archive_id, flags=None, with_flags=True, crval=CENTRE):
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    w.wcs.crval = [crval.ra.deg, crval.dec.deg]
+    w.wcs.crpix = [N / 2 + 1, N / 2 + 1]
+    w.wcs.cdelt = [-6.15 / 3600, 6.15 / 3600]
+    if with_flags and flags is None:
+        flags = np.zeros((N, N), np.int32)
+    return InputPlane(archive_id, w, (N, N), flags, BITS if with_flags else {},
+                      f"/d/{archive_id}.fits", "a" * 64)  # fmt: skip
+
+
+def planes_for(detections, **overrides):
+    out = {d.archive_id: plane(d.archive_id) for d in detections}
+    out.update(overrides)
+    return out
+
+
+def test_member_pixels_report_their_flags_and_rejection():
+    detections = mover()
+    (track,) = associate(detections).tracks
+    flags = np.zeros((N, N), np.int32)
+    flags[220, 100] = 1 << 6  # NONFUNC at epoch 2's centroid (x=100, y=220)
+    flags[221, 101] = 1 << 21  # SOURCE next to it: listed, not rejecting
+    planes = planes_for(detections, level2_a14_e2=plane("level2_a14_e2", flags))
+    packet = build_review_packet(track, planes=planes)
+    bad = packet.members[2].inspection
+    assert bad.flags == ("MP_NONFUNC", "MP_SOURCE") and bad.rejected
+    assert bad.fits_uri == "/d/level2_a14_e2.fits" and bad.sha256 == "a" * 64
+    assert all(not m.inspection.rejected and m.inspection.flags == ()
+               for i, m in enumerate(packet.members) if i != 2)  # fmt: skip
+    assert "masked_member" in packet.flags
+
+
+def test_informational_and_undocumented_bits():
+    detections = mover()
+    (track,) = associate(detections).tracks
+    source_only = np.zeros((N, N), np.int32)
+    source_only[200, 100] = 1 << 21
+    packet = build_review_packet(track, planes={"level2_a14_e0": plane("level2_a14_e0",
+                                                                       source_only)})  # fmt: skip
+    assert packet.members[0].inspection.flags == ("MP_SOURCE",)
+    assert not packet.members[0].inspection.rejected and "masked_member" not in packet.flags
+    assert packet.members[1].inspection is None  # no plane supplied for that epoch
+
+    unknown = np.zeros((N, N), np.int32)
+    unknown[200, 100] = 1 << 30
+    packet = build_review_packet(track, planes={"level2_a14_e0": plane("level2_a14_e0", unknown)})
+    assert (
+        packet.members[0].inspection.flags == ("bit30",) and packet.members[0].inspection.rejected
+    )
+
+
+def _missing_scene():
+    detections = mover()
+    gone = detections.pop(2)
+    (track,) = associate(detections + [det(2, SkyCoord(10, -60, unit="deg"), 2.0)]).tracks
+    return track, gone
+
+
+def _predicted_pixel(track, gone, p):
+    packet = build_review_packet(track, epoch_times={gone.archive_id: gone.observation_time})
+    pred = packet.missing_epochs[0].predicted
+    x, y = p.wcs.world_to_pixel(SkyCoord(pred.ra_deg, pred.dec_deg, unit="deg"))
+    return int(round(float(x))), int(round(float(y)))
+
+
+def test_missing_epochs_say_why_they_are_missing():
+    track, gone = _missing_scene()
+    times = {gone.archive_id: gone.observation_time}
+    clean = plane(gone.archive_id)
+    x, y = _predicted_pixel(track, gone, clean)
+
+    (m,) = build_review_packet(
+        track, epoch_times=times, planes={gone.archive_id: clean}
+    ).missing_epochs
+    assert m.reason == "not_detected" and m.inspection.on_image
+
+    flags = np.zeros((N, N), np.int32)
+    flags[y, x] = 1 << 6
+    masked = plane(gone.archive_id, flags)
+    (m,) = build_review_packet(track, epoch_times=times,
+                               planes={gone.archive_id: masked}).missing_epochs  # fmt: skip
+    assert m.reason == "masked" and m.inspection.flags == ("MP_NONFUNC",)
+
+    elsewhere = plane(gone.archive_id, crval=SkyCoord(160.0, 30.0, unit="deg"))
+    (m,) = build_review_packet(track, epoch_times=times,
+                               planes={gone.archive_id: elsewhere}).missing_epochs  # fmt: skip
+    assert m.reason == "off_image" and not m.inspection.on_image
+
+    no_flags = plane(gone.archive_id, with_flags=False)
+    (m,) = build_review_packet(track, epoch_times=times,
+                               planes={gone.archive_id: no_flags}).missing_epochs  # fmt: skip
+    assert m.reason is None and m.inspection.on_image  # cannot tell masked from undetected
+
+
+def test_blended_members_are_flagged():
+    detections = mover()
+    (track,) = associate(detections).tracks
+    packet = build_review_packet(track, blends={detections[1].key: 2, detections[0].key: 1})
+    assert [m.blend_group_size for m in packet.members] == [1, 2, None, None]
+    assert "blended_member" in packet.flags
+    assert "blended_member" not in build_review_packet(track, blends={detections[0].key: 1}).flags
+
+
+def test_possible_proper_motion_comes_from_task_22():
+    (track,) = associate(mover()).tracks
+    slow = MotionEstimate(1e-4, 0.0, np.eye(2) * 1e-6, np.zeros((4, 2)), 0.0, 4)
+    fast = MotionEstimate(20.0, 0.0, np.eye(2) * 1e-6, np.zeros((4, 2)), 0.0, 4)
+    assert "possible_proper_motion" in build_review_packet(track, motion=slow).flags
+    assert "possible_proper_motion" not in build_review_packet(track, motion=fast).flags
+
+
+@pytest.mark.parametrize(
+    ("rate", "near"), [(0.52, True), (0.56, False), (20.0, False), (275.0, True), (299.0, True)]
+)
+def test_rates_near_either_end_of_the_window_are_flagged(rate, near):
+    (track,) = associate(mover()).tracks
+    packet = build_review_packet(replace(track, rate_arcsec_per_hour=rate))
+    assert ("rate_near_window_edge" in packet.flags) is near
+
+
+SAMPLE = os.environ.get("SPHEREX_SAMPLE_FITS")
+
+
+@pytest.mark.skipif(not SAMPLE, reason="set SPHEREX_SAMPLE_FITS to a SPHEREx Level 2 file")
+def test_real_flags_plane_is_read_and_inspected():
+    real = input_plane(SAMPLE)
+    assert real.shape == (2040, 2040) and real.flags.shape == real.shape
+    assert {"MP_NONFUNC", "MP_SOURCE"} <= set(real.bits)
+    word = real.flags.astype(np.int64) & 0xFFFFFFFF
+    y, x = np.argwhere(word & (1 << real.bits["MP_NONFUNC"]))[0]
+    found = inspect(real, float(x), float(y))
+    assert "MP_NONFUNC" in found.flags and found.rejected
+    assert not inspect(real, -5.0, -5.0).on_image

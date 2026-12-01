@@ -14,8 +14,15 @@ see, for each epoch, what was found and what was expected:
   prediction, so the reviewer can see how close the choice was.
 * **Missing epochs** get the predicted position and its uncertainty, so the
   reviewer can look where the object should have been.
-* **Flags** are A13's track-quality flags plus the review flags of this
-  module.
+* **Masks and flags.** Given the input planes, the packet reports the FLAGS
+  names set around each member's pixel and whether the quality policy
+  (task 9) rejects any of them. For a missing epoch it says whether the
+  predicted position was off the image, masked, or on clean pixels where
+  nothing was detected.
+* **Flags** are A13's track-quality flags plus four review flags, agreed in
+  the PR #16 review: ``blended_member`` (Task 19 group size above one),
+  ``masked_member``, ``possible_proper_motion`` (Task 22) and
+  ``rate_near_window_edge`` (within 10% of either end of the rate window).
 
 The packet never changes the track: its member keys are the track's.
 Rates are arcsec per hour, offsets arcsec, fluxes microjansky.
@@ -24,10 +31,15 @@ Rates are arcsec per hour, offsets arcsec, fluxes microjansky.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
+from pathlib import Path
 
 import numpy as np
+from astropy.coordinates import SkyCoord
+from astropy.io import fits
 from astropy.time import Time
+from astropy.wcs import WCS
 
 from .association import (
     GATE_CHI2,
@@ -38,9 +50,81 @@ from .association import (
     fit_constant_velocity,
 )
 from .epoch_detections import ARCSEC_PER_RAD, EpochDetection
+from .motion import MotionEstimate, MotionRegime
+from .quality import flag_bits, reject_mask
 from .track_quality import assess_track
+from .wcs import celestial_wcs, sky_to_pixel
 
 FORMAT_VERSION = "1.0"
+#: a rate this close to either end of the window (as a fraction of that end)
+RATE_EDGE_FRACTION = 0.10
+#: half-size of the pixel box inspected around a position (3 x 3)
+INSPECT_HALF_PIX = 1
+
+
+class ReviewFlag(StrEnum):
+    BLENDED_MEMBER = "blended_member"
+    MASKED_MEMBER = "masked_member"
+    POSSIBLE_PROPER_MOTION = "possible_proper_motion"
+    RATE_NEAR_WINDOW_EDGE = "rate_near_window_edge"
+
+
+@dataclass(frozen=True)
+class InputPlane:
+    """What the packet needs from one input image."""
+
+    archive_id: str
+    wcs: WCS
+    shape: tuple[int, int]  # (ny, nx)
+    flags: np.ndarray | None
+    bits: Mapping[str, int]
+    fits_uri: str | None = None
+    sha256: str | None = None
+
+
+def input_plane(path: str | Path, *, sha256: str | None = None) -> InputPlane:
+    """Read the celestial WCS and FLAGS plane of a Level 2 product."""
+    path = Path(path)
+    with fits.open(path) as hdus:
+        header = hdus["IMAGE"].header
+        shape = (int(header["NAXIS2"]), int(header["NAXIS1"]))
+        flags = bits = None
+        if "FLAGS" in hdus:
+            flags = np.asarray(hdus["FLAGS"].data)
+            bits = flag_bits(hdus["FLAGS"].header)
+        return InputPlane(
+            path.name.removesuffix(".fits"), celestial_wcs(header), shape, flags, bits or {},
+            str(path), sha256,
+        )  # fmt: skip
+
+
+@dataclass(frozen=True)
+class PlaneInspection:
+    x_pixel: float
+    y_pixel: float
+    on_image: bool
+    flags: tuple[str, ...]  # names set in the box; undocumented bits as bit<n>
+    rejected: bool  # the quality policy rejects at least one pixel of the box
+    fits_uri: str | None
+    sha256: str | None
+
+
+def inspect(plane: InputPlane, x: float, y: float) -> PlaneInspection:
+    """FLAGS around zero-based pixel (x, y), in a box of side 2 * INSPECT_HALF_PIX + 1."""
+    ny, nx = plane.shape
+    on_image = bool(np.isfinite(x) and np.isfinite(y))
+    on_image = on_image and -0.5 <= x <= nx - 0.5 and -0.5 <= y <= ny - 0.5
+    if not on_image or plane.flags is None:
+        return PlaneInspection(float(x), float(y), on_image, (), False, plane.fits_uri,
+                               plane.sha256)  # fmt: skip
+    cx, cy, h = int(round(x)), int(round(y)), INSPECT_HALF_PIX
+    box = plane.flags[max(cy - h, 0) : cy + h + 1, max(cx - h, 0) : cx + h + 1]
+    word = int(np.bitwise_or.reduce((box.astype(np.int64) & 0xFFFFFFFF).ravel()))
+    names = {bit: name for name, bit in plane.bits.items()}
+    set_names = tuple(sorted(names.get(b, f"bit{b}") for b in range(32) if word & (1 << b)))
+    rejected = bool(reject_mask(box, dict(plane.bits)).any())
+    return PlaneInspection(float(x), float(y), True, set_names, rejected, plane.fits_uri,
+                           plane.sha256)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -69,6 +153,8 @@ class DetectionEvidence:
     residual_east_arcsec: float
     residual_north_arcsec: float
     chi2: float  # members: match_score; alternatives: against the prediction
+    blend_group_size: int | None = None  # Task 19 group size, when supplied
+    inspection: PlaneInspection | None = None  # FLAGS at the pixel, when the plane is supplied
 
 
 @dataclass(frozen=True)
@@ -76,6 +162,8 @@ class MissingEpoch:
     archive_id: str
     observation_time_utc: str | None  # None when the epoch's time was not supplied
     predicted: SkyPrediction | None
+    inspection: PlaneInspection | None = None  # at the predicted pixel
+    reason: str | None = None  # off_image, masked or not_detected, when it can be told
 
 
 @dataclass(frozen=True)
@@ -158,20 +246,37 @@ def build_review_packet(
     rate_window: RateWindow | None = None,
     max_reduced_chi2: float | None = None,
     max_member_chi2: float | None = GATE_CHI2,
+    planes: Mapping[str, InputPlane] | None = None,
+    blends: Mapping[str, int] | None = None,
+    motion: MotionEstimate | None = None,
 ) -> ReviewPacket:
     """Package the evidence for one track.
 
     ``detections`` (key -> detection) resolves alternative keys; any that are
     not supplied are listed as unresolved rather than dropped. ``epoch_times``
     (archive ID -> exposure midpoint) lets missing epochs carry a predicted
-    position. The limits are passed to A13's ``assess_track``.
+    position. The limits are passed to A13's ``assess_track``. ``planes``
+    (archive ID -> input plane) adds FLAGS inspections, ``blends`` (detection
+    key -> Task 19 group size) marks blended members, and ``motion`` (Task 22)
+    adds the proper-motion flag.
     """
     if len(track.members) < 2:
         raise ValueError("a track has at least two members")
     detections = detections or {}
     epoch_times = epoch_times or {}
+    planes = planes or {}
+    blends = blends or {}
     fit = _Fit(track)
-    members = tuple(fit.evidence(m.detection, m.match_score) for m in track.members)
+
+    def annotate(evidence: DetectionEvidence) -> DetectionEvidence:
+        plane = planes.get(evidence.archive_id)
+        return replace(
+            evidence,
+            blend_group_size=blends.get(evidence.key),
+            inspection=inspect(plane, evidence.x_pixel, evidence.y_pixel) if plane else None,
+        )
+
+    members = tuple(annotate(fit.evidence(m.detection, m.match_score)) for m in track.members)
 
     alternatives = []
     unresolved = []
@@ -179,7 +284,7 @@ def build_review_packet(
         found = []
         for key in keys:
             if key in detections:
-                found.append(fit.evidence(detections[key]))
+                found.append(annotate(fit.evidence(detections[key])))
             else:
                 unresolved.append(key)
         if found:
@@ -189,7 +294,21 @@ def build_review_packet(
     for archive_id in track.missing_epochs:
         t = epoch_times.get(archive_id)
         predicted = None if t is None else fit.to_sky(*fit.predict(t))
-        missing.append(MissingEpoch(archive_id, None if t is None else _utc(t), predicted))
+        inspection = reason = None
+        plane = planes.get(archive_id)
+        if predicted is not None and plane is not None:
+            sky = SkyCoord(predicted.ra_deg, predicted.dec_deg, unit="deg")
+            x, y = (float(v) for v in sky_to_pixel(plane.wcs, sky))
+            inspection = inspect(plane, x, y)
+            if not inspection.on_image:
+                reason = "off_image"
+            elif inspection.rejected:
+                reason = "masked"
+            elif plane.flags is not None:
+                reason = "not_detected"
+        missing.append(
+            MissingEpoch(archive_id, None if t is None else _utc(t), predicted, inspection, reason)
+        )
 
     quality = assess_track(
         track,
@@ -197,6 +316,21 @@ def build_review_packet(
         max_reduced_chi2=max_reduced_chi2,
         max_member_chi2=max_member_chi2,
     )
+    flags = [str(f) for f in quality.flags]
+    if any((m.blend_group_size or 1) > 1 for m in members):
+        flags.append(ReviewFlag.BLENDED_MEMBER)
+    if any(m.inspection is not None and m.inspection.rejected for m in members):
+        flags.append(ReviewFlag.MASKED_MEMBER)
+    if motion is not None and motion.motion_regime() is MotionRegime.POSSIBLE_PROPER_MOTION:
+        flags.append(ReviewFlag.POSSIBLE_PROPER_MOTION)
+    window = rate_window or RateWindow()
+    rate = track.rate_arcsec_per_hour
+    if (
+        window.min_arcsec_per_hour <= rate <= window.min_arcsec_per_hour * (1 + RATE_EDGE_FRACTION)
+        or window.max_arcsec_per_hour * (1 - RATE_EDGE_FRACTION) <= rate
+        <= window.max_arcsec_per_hour
+    ):  # fmt: skip
+        flags.append(ReviewFlag.RATE_NEAR_WINDOW_EDGE)
     return ReviewPacket(
         format_version=FORMAT_VERSION,
         track_keys=tuple(m.detection.key for m in track.members),
@@ -204,7 +338,7 @@ def build_review_packet(
         position_angle_deg=track.position_angle_deg,
         chi2=track.chi2,
         dof=track.dof,
-        flags=tuple(str(f) for f in quality.flags),
+        flags=tuple(str(f) for f in flags),
         members=members,
         alternatives=tuple(alternatives),
         unresolved_alternatives=tuple(unresolved),
