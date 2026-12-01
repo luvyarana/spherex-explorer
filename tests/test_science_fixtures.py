@@ -41,3 +41,12 @@ def test_low_signal_truth_is_known_below_per_pixel_noise(low_signal_frame):
     np.testing.assert_allclose(added.sum(), truth.signal_sum)
     assert 0 < added.max() < np.sqrt(truth.observation.variance[16, 15])
     np.testing.assert_allclose([truth.x, truth.y], [15.3, 16.7])
+
+
+def test_blend_preserves_both_source_truth_records(blended_sources_frame):
+    frame, blended, (first, second) = blended_sources_frame
+    np.testing.assert_allclose((blended - frame.science).sum(), 27)
+    np.testing.assert_allclose([first.signal_sum, second.signal_sum], [18, 9])
+    np.testing.assert_allclose(second.x - first.x, 2)
+    assert first.science[16, 16] > frame.science[16, 16]
+    assert second.science[16, 16] > frame.science[16, 16]

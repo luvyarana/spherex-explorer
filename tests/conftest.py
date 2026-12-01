@@ -63,3 +63,14 @@ def low_signal_frame(science_frame):
     frame = science_frame("low-signal")
     wcs = celestial_wcs(fits.getheader(frame.path, "IMAGE"))
     return frame, inject_epoch(frame.path, pixel_to_sky(wcs, 15.3, 16.7), 3)
+
+
+@pytest.fixture
+def blended_sources_frame(science_frame):
+    """Combine two overlapping injections while retaining each source's truth."""
+    frame = science_frame("blend")
+    wcs = celestial_wcs(fits.getheader(frame.path, "IMAGE"))
+    first = inject_epoch(frame.path, pixel_to_sky(wcs, 15, 16), 18)
+    second = inject_epoch(frame.path, pixel_to_sky(wcs, 17, 16), 9)
+    blended = first.science + (second.science - frame.science)
+    return frame, blended, (first, second)
