@@ -188,3 +188,25 @@ def test_motion_rejects_arcs_outside_validated_span():
     track = associate(mover(CENTRE, 7, 90, [0, 2, 5])).tracks[0]
     with pytest.raises(ValueError, match="outside the validated"):
         estimate_motion(track, max_span_hours=4)
+
+
+def test_track_review_preserves_alternatives_and_missing_epochs():
+    from dataclasses import replace
+
+    from spherex_reduction.track_quality import TrackQualityFlag, assess_track
+
+    [track] = associate(mover(CENTRE, 7, 90, [0, 2])).tracks
+    candidate = replace(
+        track, missing_epochs=("missing",), alternatives={"later": ("alternative-key",)}
+    )
+
+    review = assess_track(candidate)
+
+    assert review.flags == (
+        TrackQualityFlag.PROVISIONAL,
+        TrackQualityFlag.MISSING_EPOCHS,
+        TrackQualityFlag.COMPETING_DETECTIONS,
+    )
+    assert review.missing_epochs == ("missing",)
+    assert review.alternatives == (("later", ("alternative-key",)),)
+    assert candidate.keys == track.keys
