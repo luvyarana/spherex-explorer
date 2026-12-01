@@ -157,6 +157,34 @@ track fit, weighted by the combined position uncertainties. It depends on
 the uncertainties as well as the distance, so it is not a function of
 `match_distance` alone, and A9 holds. Defined in task 21.
 
+### 8. Footprints are stored on the sphere (agreed, A10)
+
+Agreed with Sainy on 1 December 2026. `spatial_footprint.sky_region` is a
+flat (RA, Dec) polygon, so it breaks for images crossing RA 0/360 and near
+the poles. v2.2 (`schema_v22_additions.sql`) adds what `footprint.py`
+computes:
+- the outline vertices in order (`vertex_ra_deg`, `vertex_dec_deg`);
+- the centre as a unit vector (`centre_x`, `centre_y`, `centre_z`);
+- the bounding-cap radius (`cap_radius_deg`) and `samples_per_edge`.
+
+SQL shortlists candidates with the cap test (`footprint_candidates`,
+`footprint_candidate_pairs`, with a B-tree on `centre_z` for a declination
+band). `footprint.py` decides the exact overlap. No extension is needed; a
+spatial index can be revisited if queries get slow.
+
+The shortlist is only safe if each cap really contains its outline, so a
+check (`ck_footprint_cap_encloses_outline`) requires every stored vertex to
+lie within `cap_radius_deg` of the centre, for every write, not only those
+made through `footprint.py` (raised by Sainy in PR #11).
+
+Footprints stored before v2.2 keep their `sky_region` and are marked as
+needing regeneration. `footprint_store.regenerate_footprints` rebuilds them
+from each product's FITS WCS. `sky_region` is retired in a later version,
+once every footprint is regenerated and nothing reads it. Display uses the
+stored vertices and handles the RA 0/360 seam in the renderer. Ingest will
+write an observation and its footprint in one transaction
+(`footprint_store.save_footprint`).
+
 ## Upgrading an existing v2 database to v2.1
 
 v2 accepted some values that v2.1 forbids. Before changing anything, the
@@ -214,7 +242,10 @@ was already an extension name in the wrong case. Anything else (for example
    It completes task 7's "fixtures distinguish unknown, masked and
    unavailable values". The upgrade refuses existing rows that break these
    rules (see the section above).
-2. Detection code (tasks 19, A12) converts flux to µJy before storing it,
+2. **v2.2** (`schema_v22_additions.sql`) stores footprints on the sphere
+   (decision 8). Its rollback refuses while a footprint has no
+   `sky_region`.
+3. Detection code (tasks 19, A12) converts flux to µJy before storing it,
    using the local pixel solid angle from the WCS.
-3. Done: `quality.py` has the named sky-estimation policy (decision 6,
+4. Done: `quality.py` has the named sky-estimation policy (decision 6,
    `sky_reject`, commit b7bcb7e).

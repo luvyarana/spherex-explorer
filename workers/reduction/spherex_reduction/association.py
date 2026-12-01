@@ -1,0 +1,237 @@
+"""Cross-epoch association of epoch detections into candidate tracks (task 21).
+
+Inputs are A12 ``EpochDetection`` records from several epochs (observations at
+different times). Positions are compared in the gnomonic tangent plane around
+each seed, built from unit vectors, so association works across RA 0/360 and
+near the poles.
+
+1. **Seeds.** Every pair of detections from two different epochs. A pair is
+   **stationary** if zero motion fits it (chi-square of the offset under the
+   combined covariances at most ``STATIONARY_CHI2``). Stationary pairs are
+   recorded as controls. A detection with stationary partners in at least two
+   other epochs (or in the only other epoch) is a FIXED source, like a star:
+   it never seeds or joins a track. One coincidence, such as two movers
+   crossing, is not enough. Otherwise a pair's rate must lie in the allowed
+   window (``RateWindow``); faster or slower pairs are excluded.
+2. **Extension.** A seed defines a straight-line motion. At every other epoch
+   the predicted position is compared with that epoch's detections. The best
+   one within the gate (chi-square of the offset at most ``GATE_CHI2``, with the
+   detection covariance plus the prediction's uncertainty) joins the track. The
+   other detections inside the gate are kept as competing alternatives for
+   review (task A13). An epoch with no detection inside the gate is a MISSING
+   epoch, recorded and not filled.
+3. **Fit.** Each track is refitted by weighted least squares (constant
+   velocity in the tangent plane). Each member's ``match_score`` is the
+   chi-square of its offset from the fit (schema decision 7). Identical member
+   sets from different seeds are reported once.
+
+Rates are in arcsec per hour. Track membership follows the A12 rule: epoch
+detections only, at most one per observation.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from itertools import combinations
+
+import numpy as np
+
+from .epoch_detections import ARCSEC_PER_RAD, EpochDetection, _local_frame
+from .footprint import unit_vectors
+
+#: 3 sigma for one degree of freedom per axis pair (2-D chi-square, ~99%).
+STATIONARY_CHI2 = 11.8
+GATE_CHI2 = 11.8
+#: A fixed source repeats in at least this many other epochs.
+FIXED_PARTNER_EPOCHS = 2
+
+
+@dataclass(frozen=True)
+class RateWindow:
+    """Allowed apparent rates, arcsec per hour."""
+
+    min_arcsec_per_hour: float = 0.5
+    max_arcsec_per_hour: float = 300.0
+
+    def allows(self, rate: float) -> bool:
+        return self.min_arcsec_per_hour <= rate <= self.max_arcsec_per_hour
+
+
+@dataclass(frozen=True)
+class Member:
+    detection: EpochDetection
+    match_score: float  # chi-square of the offset from the fitted motion
+
+
+@dataclass(frozen=True)
+class TrackCandidate:
+    members: tuple[Member, ...]  # time order, one per epoch
+    rate_arcsec_per_hour: float
+    position_angle_deg: float  # direction of motion, east of north
+    chi2: float
+    dof: int
+    missing_epochs: tuple[str, ...]  # archive ids of epochs with no detection in the gate
+    alternatives: dict[str, tuple[str, ...]] = field(default_factory=dict)  # epoch -> other keys
+
+    @property
+    def keys(self) -> frozenset[str]:
+        return frozenset(m.detection.key for m in self.members)
+
+    @property
+    def ambiguous(self) -> bool:
+        return any(self.alternatives.values())
+
+
+@dataclass(frozen=True)
+class AssociationResult:
+    tracks: tuple[TrackCandidate, ...]  # most members first, then lowest chi2/dof
+    stationary_pairs: tuple[tuple[str, str], ...]  # detection keys
+    rejected_rate_pairs: int
+
+
+class _Plane:
+    """Gnomonic coordinates (arcsec, east and north) around one sky position."""
+
+    def __init__(self, ra: float, dec: float) -> None:
+        self.centre = unit_vectors(ra, dec)
+        self.east, self.north = _local_frame(self.centre)
+
+    def xy(self, d: EpochDetection) -> np.ndarray:
+        v = unit_vectors(d.ra_deg, d.dec_deg)
+        w = v @ self.centre
+        return np.array([v @ self.east, v @ self.north]) / w * ARCSEC_PER_RAD
+
+
+def _hours(d: EpochDetection, t0: EpochDetection) -> float:
+    return (d.observation_time - t0.observation_time).to_value("hour")
+
+
+def _chi2(offset: np.ndarray, cov: np.ndarray) -> float:
+    return float(offset @ np.linalg.solve(cov, offset))
+
+
+def _fit(plane: _Plane, members: list[EpochDetection], t0: EpochDetection):
+    """Weighted least squares for p(t) = p0 + v t; returns p0, v, covariance of (p0, v)."""
+    a_rows, b_rows, w_blocks = [], [], []
+    for d in members:
+        t = _hours(d, t0)
+        a_rows.append(np.array([[1, 0, t, 0], [0, 1, 0, t]], dtype=float))
+        b_rows.append(plane.xy(d))
+        w_blocks.append(np.linalg.inv(d.sky_covariance_arcsec2))
+    normal = sum(a.T @ w @ a for a, w in zip(a_rows, w_blocks, strict=True))
+    rhs = sum(a.T @ w @ b for a, w, b in zip(a_rows, w_blocks, b_rows, strict=True))
+    params_cov = np.linalg.inv(normal)
+    params = params_cov @ rhs
+    return params[:2], params[2:], params_cov
+
+
+def _predict(params, params_cov, t: float) -> tuple[np.ndarray, np.ndarray]:
+    a = np.array([[1, 0, t, 0], [0, 1, 0, t]], dtype=float)
+    return a @ np.concatenate(params), a @ params_cov @ a.T
+
+
+def _offset_chi2(a: EpochDetection, b: EpochDetection) -> tuple[np.ndarray, float]:
+    plane = _Plane(a.ra_deg, a.dec_deg)
+    offset = plane.xy(b) - plane.xy(a)
+    return offset, _chi2(offset, a.sky_covariance_arcsec2 + b.sky_covariance_arcsec2)
+
+
+def associate(
+    detections: list[EpochDetection], rates: RateWindow | None = None
+) -> AssociationResult:
+    """Link detections from different epochs into candidate tracks."""
+    rates = rates or RateWindow()
+    epochs: dict[str, list[EpochDetection]] = {}
+    for d in sorted(detections, key=lambda d: d.key):  # input order never matters
+        epochs.setdefault(d.archive_id, []).append(d)
+    order = sorted(epochs, key=lambda k: (epochs[k][0].observation_time.mjd, k))
+    times = {k: epochs[k][0] for k in order}  # any detection gives the epoch's time
+    pairs = [
+        (a, b)
+        for i, j in combinations(range(len(order)), 2)
+        for a in epochs[order[i]]
+        for b in epochs[order[j]]
+    ]
+
+    # Pass 1: stationary pairs (zero motion fits). A detection with stationary
+    # partners in at least FIXED_PARTNER_EPOCHS other epochs (or in the only
+    # other epoch) is a fixed source: a control, never a seed or a member. One
+    # coincidence, such as two movers crossing, is not enough.
+    stationary = sorted(
+        (a.key, b.key) for a, b in pairs if _offset_chi2(a, b)[1] <= STATIONARY_CHI2
+    )
+    by_key = {d.key: d for members in epochs.values() for d in members}
+    partner_epochs: dict[str, set[str]] = {}
+    for ka, kb in stationary:
+        partner_epochs.setdefault(ka, set()).add(by_key[kb].archive_id)
+        partner_epochs.setdefault(kb, set()).add(by_key[ka].archive_id)
+    needed = min(FIXED_PARTNER_EPOCHS, len(order) - 1)
+    fixed = {k for k, seen in partner_epochs.items() if len(seen) >= needed}
+    moving = {
+        epoch: [d for d in members if d.key not in fixed] for epoch, members in epochs.items()
+    }
+
+    # Pass 2: seeds from pairs of moving detections at an allowed rate.
+    rejected = 0
+    found: dict[frozenset[str], TrackCandidate] = {}
+    for a, b in pairs:
+        if a.key in fixed or b.key in fixed:
+            continue
+        offset, _ = _offset_chi2(a, b)
+        hours = abs(_hours(b, a))
+        if hours == 0 or not rates.allows(float(np.hypot(*offset)) / hours):
+            rejected += 1
+            continue
+        track = _extend(a, b, moving, order, times, rates)
+        if track is not None and track.keys not in found:
+            found[track.keys] = track
+    # more members first: a two-detection track always fits perfectly (dof 0),
+    # so it must not outrank a longer one; then the better fit; then a fixed order
+    tracks = sorted(
+        found.values(),
+        key=lambda t: (-len(t.members), t.chi2 / max(t.dof, 1), sorted(t.keys)),
+    )
+    return AssociationResult(tuple(tracks), tuple(stationary), rejected)
+
+
+def _extend(a, b, epochs, order, times, rates: RateWindow) -> TrackCandidate | None:
+    plane = _Plane(a.ra_deg, a.dec_deg)
+    members = [a, b]
+    alternatives: dict[str, tuple[str, ...]] = {}
+    missing: list[str] = []
+    for epoch in order:
+        if epoch in (a.archive_id, b.archive_id):
+            continue
+        p0, v, params_cov = _fit(plane, members, a)
+        t = _hours(times[epoch], a)
+        predicted, predicted_cov = _predict((p0, v), params_cov, t)
+        scored = []
+        for d in epochs[epoch]:
+            chi2 = _chi2(plane.xy(d) - predicted, d.sky_covariance_arcsec2 + predicted_cov)
+            if chi2 <= GATE_CHI2:
+                scored.append((chi2, d.key, d))
+        if not scored:
+            missing.append(epoch)
+            continue
+        scored.sort(key=lambda s: (s[0], s[1]))
+        members.append(scored[0][2])
+        alternatives[epoch] = tuple(s[1] for s in scored[1:])
+
+    members.sort(key=lambda d: (d.observation_time.mjd, d.archive_id))
+    p0, v, _ = _fit(plane, members, a)
+    rate = float(np.hypot(*v))
+    if not rates.allows(rate):
+        return None
+    scored_members = []
+    total = 0.0
+    for d in members:
+        model = p0 + v * _hours(d, a)
+        chi2 = _chi2(plane.xy(d) - model, d.sky_covariance_arcsec2)
+        scored_members.append(Member(d, chi2))
+        total += chi2
+    dof = 2 * len(members) - 4
+    angle = float(np.degrees(np.arctan2(v[0], v[1])) % 360)  # east of north
+    return TrackCandidate(
+        tuple(scored_members), rate, angle, total, dof, tuple(missing),
+        {k: alt for k, alt in alternatives.items() if alt},
+    )  # fmt: skip

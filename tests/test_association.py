@@ -1,0 +1,166 @@
+"""Tests for cross-epoch association (task 21).
+
+Fixture scenes are built from A12 epoch detections with 0.5 arcsec position
+errors: a mover among stationary stars, a competing neighbour, a missing epoch,
+movers too fast or too slow for the allowed window, and tracks crossing RA 0
+and the north pole.
+"""
+
+import astropy.units as u
+import numpy as np
+import pytest
+from astropy.coordinates import SkyCoord
+from astropy.time import Time
+
+from spherex_reduction.association import RateWindow, associate
+from spherex_reduction.epoch_detections import EpochDetection
+
+T0 = Time("2025-08-03T00:00:00", scale="utc")
+SIGMA = 0.5  # arcsec
+
+
+def det(epoch, ra, dec, hours, x=0.0):
+    """An epoch detection on image ``epoch``; x only makes the key unique."""
+    return EpochDetection(
+        archive_id=f"level2_t21_e{epoch}",
+        plane_selector="IMAGE",
+        x_pixel=float(x),
+        y_pixel=float(hours),
+        pixel_covariance=(0.0067, 0.0, 0.0067),
+        observation_time=T0 + hours * u.hour,
+        ra_deg=float(ra) % 360.0,
+        dec_deg=float(dec),
+        sigma_ra_arcsec=SIGMA,
+        sigma_dec_arcsec=SIGMA,
+        ra_dec_corr=0.0,
+        flux_ujy=100.0,
+        flux_uncertainty_ujy=5.0,
+    )
+
+
+def mover(start, rate, pa_deg, hours, x=0):
+    """Detections of a source moving at ``rate`` arcsec/hour towards ``pa_deg``."""
+    out = []
+    for epoch, h in enumerate(hours):
+        p = start.directional_offset_by(pa_deg * u.deg, rate * h * u.arcsec)
+        out.append(det(epoch, p.ra.deg, p.dec.deg, h, x=x))
+    return out
+
+
+def stars(centre, hours, count=4):
+    """Stationary stars around ``centre`` in every epoch (the controls)."""
+    out = []
+    for k in range(count):
+        # off the movers' paths (which run along 0, 60, 90 and 270 degrees)
+        p = centre.directional_offset_by((30 + k * 90) * u.deg, (90 + 20 * k) * u.arcsec)
+        out += [det(epoch, p.ra.deg, p.dec.deg, h, x=100 + k) for epoch, h in enumerate(hours)]
+    return out
+
+
+HOURS = [0.0, 1.0, 2.0, 3.0]
+CENTRE = SkyCoord(150.0, 30.0, unit="deg")
+
+
+def keys(detections):
+    return frozenset(d.key for d in detections)
+
+
+def test_a_mover_among_stars_is_found_and_stars_are_controls():
+    track = mover(CENTRE, 20.0, 60.0, HOURS)
+    result = associate(track + stars(CENTRE, HOURS))
+    best = result.tracks[0]
+    assert best.keys == keys(track)
+    assert best.rate_arcsec_per_hour == pytest.approx(20.0, rel=1e-3)
+    assert best.position_angle_deg == pytest.approx(60.0, abs=0.1)
+    assert best.missing_epochs == ()
+    assert best.dof == 4 and best.chi2 < 1e-6  # noiseless fixture
+    assert all(m.match_score < 1e-6 for m in best.members)
+    assert len(result.stationary_pairs) == 4 * 6  # 4 stars x 6 epoch pairs
+    assert all(t.keys != keys(track) or t is best for t in result.tracks)
+    star_keys = {k for pair in result.stationary_pairs for k in pair}
+    assert not any(star_keys & t.keys for t in result.tracks)  # stars never in a track
+
+
+def test_a_competing_neighbour_is_kept_as_an_alternative():
+    track = mover(CENTRE, 20.0, 60.0, HOURS)
+    true_epoch2 = track[2]
+    p = SkyCoord(true_epoch2.ra_deg, true_epoch2.dec_deg, unit="deg")
+    near = p.directional_offset_by(0 * u.deg, 1.0 * u.arcsec)  # 1 arcsec north: inside the gate
+    neighbour = det(2, near.ra.deg, near.dec.deg, 2.0, x=7)
+    result = associate(track + [neighbour])
+    best = result.tracks[0]
+    assert best.keys == keys(track)  # the better match wins
+    assert best.ambiguous
+    assert best.alternatives == {"level2_t21_e2": (neighbour.key,)}
+
+
+def test_a_missing_epoch_is_recorded_not_filled():
+    track = mover(CENTRE, 20.0, 60.0, HOURS)
+    result = associate([d for d in track if d.archive_id != "level2_t21_e2"] + stars(CENTRE, HOURS))
+    best = result.tracks[0]
+    assert len(best.members) == 3
+    assert best.missing_epochs == ("level2_t21_e2",)
+
+
+@pytest.mark.parametrize("rate", [1000.0, 1.0])
+def test_disallowed_rates_are_excluded(rate):
+    # 1000 arcsec/h is above the window; 1 arcsec/h over 10 hours moves 10 arcsec
+    # (clearly not stationary) but is below a window starting at 2 arcsec/h
+    hours = [0.0, 10.0, 20.0]
+    result = associate(mover(CENTRE, rate, 45.0, hours), RateWindow(2.0, 300.0))
+    assert result.tracks == ()
+    assert result.rejected_rate_pairs == 3
+
+
+def test_an_allowed_slow_mover_is_found_with_a_wider_window():
+    hours = [0.0, 10.0, 20.0]
+    result = associate(mover(CENTRE, 1.0, 45.0, hours), RateWindow(0.5, 300.0))
+    assert result.tracks[0].rate_arcsec_per_hour == pytest.approx(1.0, rel=1e-3)
+
+
+def test_two_movers_crossing_paths_stay_separate():
+    a = mover(CENTRE, 20.0, 90.0, HOURS, x=1)
+    start_b = CENTRE.directional_offset_by(90 * u.deg, 60 * u.arcsec)
+    b = mover(start_b, 20.0, 270.0, HOURS, x=2)  # head-on, meeting halfway
+    result = associate(a + b)
+    found = {t.keys for t in result.tracks if len(t.members) == 4}
+    assert keys(a) in found and keys(b) in found
+    assert len(result.stationary_pairs) == 4  # their crossings, recorded as controls only
+
+
+def test_association_across_ra_zero():
+    start = SkyCoord(359.995, 5.0, unit="deg")
+    track = mover(start, 20.0, 90.0, HOURS)  # moving east, through RA 0
+    assert track[0].ra_deg > 359.0 and track[-1].ra_deg < 1.0
+    result = associate(track + stars(start, HOURS))
+    assert result.tracks[0].keys == keys(track)
+    assert result.tracks[0].rate_arcsec_per_hour == pytest.approx(20.0, rel=1e-3)
+
+
+def test_association_across_the_north_pole():
+    start = SkyCoord(0.0, 89.99, unit="deg")
+    track = mover(start, 20.0, 0.0, HOURS)  # moving north, over the pole
+    assert track[0].ra_deg == pytest.approx(0.0, abs=1e-6)
+    assert track[-1].ra_deg == pytest.approx(180.0, abs=1e-6)
+    result = associate(track + stars(start, HOURS))
+    assert result.tracks[0].keys == keys(track)
+    assert result.tracks[0].rate_arcsec_per_hour == pytest.approx(20.0, rel=1e-3)
+
+
+def test_noisy_positions_give_a_sensible_chi_square():
+    rng = np.random.default_rng(5)
+    track = []
+    for d in mover(CENTRE, 20.0, 60.0, [0, 1, 2, 3, 4, 5]):
+        p = SkyCoord(d.ra_deg, d.dec_deg, unit="deg").spherical_offsets_by(
+            rng.normal(0, SIGMA) * u.arcsec, rng.normal(0, SIGMA) * u.arcsec
+        )
+        track.append(det(int(d.archive_id[-1]), p.ra.deg, p.dec.deg, d.y_pixel))
+    best = associate(track).tracks[0]
+    assert best.keys == keys(track)
+    assert best.dof == 8
+    assert best.chi2 < 30  # chi-square with 8 dof: 99.97th percentile is ~29
+
+
+def test_result_is_deterministic():
+    scene = mover(CENTRE, 20.0, 60.0, HOURS) + stars(CENTRE, HOURS)
+    assert associate(scene) == associate(list(reversed(scene)))

@@ -1,5 +1,5 @@
 ---
-title: SPHEREx Explorer ER Diagram, schema v2 + v2.1 part one (schema.sql + schema_v2_additions.sql + schema_v21_additions.sql)
+title: SPHEREx Explorer ER Diagram, schema v2 + v2.1 + v2.2 (schema.sql + schema_v2_additions.sql + schema_v21_additions.sql + schema_v22_additions.sql)
 ---
 erDiagram
     SPECTRAL_BAND ||--o{ OBSERVATION : "classifies"
@@ -47,7 +47,14 @@ erDiagram
     SPATIAL_FOOTPRINT {
         bigint footprint_id PK
         bigint observation_id FK, UK "at most one per observation"
-        polygon sky_region "planar ra-dec approximation"
+        polygon sky_region "v2.2: optional, flat, retired later"
+        double[] vertex_ra_deg "v2.2: outline RA, in order"
+        double[] vertex_dec_deg "v2.2: outline Dec, in order"
+        double centre_x "v2.2: centre unit vector"
+        double centre_y
+        double centre_z "B-tree: sin(dec) band"
+        double cap_radius_deg "v2.2: bounding cap"
+        int samples_per_edge "v2.2: vertices per side"
     }
 
     COMPARISON_JOB {

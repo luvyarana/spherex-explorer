@@ -7,7 +7,12 @@ from astropy import units as u
 from astropy.coordinates import SkyCoord
 
 from spherex_reduction.fits_reader import read_observation
-from spherex_reduction.photometry import measure_aperture, measure_fits_aperture
+from spherex_reduction.photometry import (
+    ApertureError,
+    ApertureReason,
+    measure_aperture,
+    measure_fits_aperture,
+)
 from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
 
 
@@ -34,8 +39,9 @@ def test_masked_aperture_is_refused(science_frame):
     frame = science_frame(bad_pixels=((16, 16),))
     observation = read_observation(frame.path)
     position = pixel_to_sky(celestial_wcs(observation.science_header), 16, 16)
-    with pytest.raises(ValueError, match="aperture has missing or unusable pixels"):
+    with pytest.raises(ApertureError) as error:
         measure_aperture(observation, position, radius=2, annulus=(4, 6))
+    assert error.value.reason is ApertureReason.MASKED
 
 
 @pytest.mark.parametrize("missing_variance", [False, True])
@@ -51,7 +57,7 @@ def test_uncertainty_includes_aperture_and_sky_terms(science_frame, missing_vari
         n, m = result.aperture_pixels, result.sky_pixels
         area = (6 * u.arcsec).to_value(u.rad) ** 2 * u.sr
         scale = (1 * u.MJy / u.sr * area).to_value(u.uJy)
-        expected = scale * np.sqrt(0.25 * (n + n**2 / m))
+        expected = scale * np.sqrt(0.25 * (n + (np.pi / 2) * n**2 / m))
         assert result.independent_pixel_uncertainty_ujy == pytest.approx(expected, rel=1e-6)
 
 
@@ -77,13 +83,13 @@ def test_ophelia_dr1_fixed_position(correct_epsf):
     assert result.bandwidth_um == pytest.approx(0.03077817, abs=1e-7)
     assert result.wavelength_provenance == "IMAGE alternate WCS W / WCS-WAVE"
     assert result.response_provenance is None
-    assert result.flux_ujy == pytest.approx(6168.04, abs=0.05)
-    assert result.independent_pixel_uncertainty_ujy == pytest.approx(124.79, abs=0.05)
+    assert result.flux_ujy == pytest.approx(6138.88, abs=0.05)
+    assert result.independent_pixel_uncertainty_ujy == pytest.approx(127.80, abs=0.05)
     if correct_epsf:
         assert result.epsf_zone == (11, 12)
         assert result.epsf_throughput == pytest.approx(0.986247, abs=1e-5)
-        assert result.corrected_flux_ujy == pytest.approx(6254.05, abs=0.1)
-        assert result.corrected_independent_pixel_uncertainty_ujy == pytest.approx(126.53, abs=0.05)
+        assert result.corrected_flux_ujy == pytest.approx(6224.49, abs=0.1)
+        assert result.corrected_independent_pixel_uncertainty_ujy == pytest.approx(129.58, abs=0.05)
     else:
         assert result.corrected_flux_ujy is None
 
@@ -138,3 +144,41 @@ def test_epsf_correction_recovers_injected_signal(science_frame):
     assert measurement.corrected_independent_pixel_uncertainty_ujy == pytest.approx(
         measurement.independent_pixel_uncertainty_ujy / measurement.epsf_throughput
     )
+
+
+def test_unflagged_annulus_star_does_not_bias_flux(science_frame):
+    frame = science_frame()
+    observation = read_observation(frame.path)
+    yy, xx = np.indices(observation.science.shape)
+    star = 2 * np.exp(-((xx - 24) ** 2 + (yy - 16) ** 2) / 2)
+    observation = replace(observation, science=5 + star)
+    position = pixel_to_sky(celestial_wcs(observation.science_header), 16, 16)
+
+    result = measure_aperture(observation, position, radius=3, annulus=(6, 10))
+
+    assert abs(result.flux_ujy) < 0.01 * result.independent_pixel_uncertainty_ujy
+
+
+@pytest.mark.parametrize("x", [-5, 2])
+def test_no_coverage_has_distinct_reason(science_frame, x):
+    observation = read_observation(science_frame().path)
+    position = pixel_to_sky(celestial_wcs(observation.science_header), x, 16)
+
+    with pytest.raises(ApertureError) as error:
+        measure_aperture(observation, position, radius=2, annulus=(4, 6))
+    assert error.value.reason is ApertureReason.NO_COVERAGE
+
+
+@pytest.mark.parametrize("invalid", ["radii", "flags", "unit"])
+def test_invalid_input_has_distinct_reason(science_frame, invalid):
+    observation = read_observation(science_frame().path)
+    position = pixel_to_sky(celestial_wcs(observation.science_header), 16, 16)
+    if invalid == "flags":
+        observation = replace(observation, flags=None)
+    if invalid == "unit":
+        observation.science_header["BUNIT"] = "seconds"
+    radius = -1 if invalid == "radii" else 2
+
+    with pytest.raises(ApertureError) as error:
+        measure_aperture(observation, position, radius=radius, annulus=(4, 6))
+    assert error.value.reason is ApertureReason.INVALID_INPUT

@@ -25,7 +25,9 @@ def parse_mermaid(mmd_path):
             line = line.strip()
             if not line or line.startswith("%%"):
                 continue
-            t = re.match(r"\s*(\w+)\s+(\w+)(?:\s+((?:PK|FK|UK)(?:,\s*(?:PK|FK|UK))*))?", line)
+            # type (optionally an array such as double[]), name, then PK/FK/UK markers
+            attribute = r"\s*(\w+(?:\[\])?)\s+(\w+)(?:\s+((?:PK|FK|UK)(?:,\s*(?:PK|FK|UK))*))?"
+            t = re.match(attribute, line)
             if t:
                 keys = set(re.split(r",\s*", t.group(3))) if t.group(3) else set()
                 cols[t.group(2)] = (t.group(1), keys)
@@ -156,14 +158,18 @@ def query_postgres_catalog(host, port, user, dbname):
 
     db = {}
     for r in run_q(
-        "SELECT table_name, column_name, data_type FROM information_schema.columns "
+        "SELECT table_name, column_name, data_type, udt_name FROM information_schema.columns "
         "WHERE table_schema='public' AND table_name NOT IN ('detection_significance') "
         "ORDER BY table_name, ordinal_position"
     ):
         if not r:
             continue
-        t, c, d = r.split("|")
-        db.setdefault(t, {})[c] = tmap.get(d, d)
+        t, c, d, udt = r.split("|")
+        if d == "ARRAY":  # e.g. double precision[] has udt_name _float8
+            element = {"_float8": "double", "_int4": "int", "_int8": "bigint", "_text": "text"}
+            db.setdefault(t, {})[c] = element.get(udt, udt) + "[]"
+        else:
+            db.setdefault(t, {})[c] = tmap.get(d, d)
 
     pk = {}
     for r in run_q(

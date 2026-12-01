@@ -1,6 +1,7 @@
 """Fixed-position aperture photometry on original calibrated science pixels."""
 
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,20 @@ from astropy.wcs import WCS
 from spherex_reduction.fits_reader import FitsObservation, read_observation
 from spherex_reduction.quality import flag_bits, reject_mask, sky_reject
 from spherex_reduction.wcs import celestial_wcs, local_pixel_solid_angle, sky_to_pixel
+
+
+class ApertureReason(StrEnum):
+    MASKED = "masked"
+    NO_COVERAGE = "no_coverage"
+    INVALID_INPUT = "invalid_input"
+
+
+class ApertureError(ValueError):
+    """A measurement failure with a reason suitable for callers to inspect."""
+
+    def __init__(self, reason: ApertureReason, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -45,25 +60,34 @@ def measure_aperture(
     """Sum background-subtracted pixels with centers inside the aperture.
 
     The result is an aperture sum without a PSF correction. Sky uses the
-    mean of usable annulus pixels. A masked aperture is refused.
+    median of usable annulus pixels. A masked aperture is refused.
     Pass the full-detector EPSF extension for a separate model-corrected
     estimate. Its uncertainty excludes uncertainty in the ePSF itself.
     """
+    if len(annulus) != 2:
+        raise ApertureError(ApertureReason.INVALID_INPUT, "Expected two annulus radii.")
     inner, outer = annulus
     if not (0 < radius < inner < outer and np.isfinite(outer)):
-        raise ValueError("Expected positive, increasing aperture and annulus radii.")
+        raise ApertureError(
+            ApertureReason.INVALID_INPUT,
+            "Expected positive, increasing aperture and annulus radii.",
+        )
     if not position.isscalar:
-        raise ValueError("Expected a single sky position.")
+        raise ApertureError(ApertureReason.INVALID_INPUT, "Expected a single sky position.")
     if observation.flags is None or observation.flags_header is None:
-        raise ValueError("Aperture photometry requires FLAGS and its header.")
-    unit = u.Unit(observation.science_header["BUNIT"])
+        raise ApertureError(
+            ApertureReason.INVALID_INPUT, "Aperture photometry requires FLAGS and its header."
+        )
+    unit = u.Unit(observation.science_header.get("BUNIT", ""), parse_strict="silent")
     if not unit.is_equivalent(u.MJy / u.sr):
-        raise ValueError("Expected calibrated surface brightness.")
+        raise ApertureError(ApertureReason.INVALID_INPUT, "Expected calibrated surface brightness.")
     wcs = celestial_wcs(observation.science_header)
     x, y = map(float, sky_to_pixel(wcs, position))
     height, width = observation.science.shape
     if not (outer <= x <= width - 1 - outer and outer <= y <= height - 1 - outer):
-        raise ValueError("Aperture and sky annulus must fit inside the image.")
+        raise ApertureError(
+            ApertureReason.NO_COVERAGE, "Aperture and sky annulus must fit inside the image."
+        )
 
     xx = np.arange(np.ceil(x - outer), np.floor(x + outer) + 1, dtype=int)
     yy = np.arange(np.ceil(y - outer), np.floor(y + outer) + 1, dtype=int)
@@ -72,16 +96,20 @@ def measure_aperture(
     image, flags = observation.science[cut], observation.flags[cut]
     bits = flag_bits(observation.flags_header)
     if "MP_SOURCE" not in bits:
-        raise ValueError("The FLAGS header must identify the known-source bit.")
+        raise ApertureError(
+            ApertureReason.INVALID_INPUT, "The FLAGS header must identify the known-source bit."
+        )
     aperture = distance <= radius
-    if not aperture.any() or np.any((~np.isfinite(image) | reject_mask(flags, bits)) & aperture):
-        raise ValueError("The aperture has missing or unusable pixels.")
+    if not aperture.any():
+        raise ApertureError(ApertureReason.NO_COVERAGE, "No pixel centers in the aperture.")
+    if np.any((~np.isfinite(image) | reject_mask(flags, bits)) & aperture):
+        raise ApertureError(ApertureReason.MASKED, "The aperture has missing or unusable pixels.")
     sky = (distance >= inner) & (distance <= outer) & np.isfinite(image)
     sky &= ~reject_mask(flags, bits, reject=sky_reject(bits))
     if not sky.any():
-        raise ValueError("No usable pixels in the sky annulus.")
+        raise ApertureError(ApertureReason.MASKED, "No usable pixels in the sky annulus.")
 
-    background = np.mean(image[sky], dtype=np.float64)
+    background = np.median(image[sky].astype(float))
     signal = np.sum(image[aperture] - background, dtype=np.float64)
     scale = (unit * local_pixel_solid_angle(wcs, x, y)).to_value(u.uJy)
     n_aperture, n_sky = int(aperture.sum()), int(sky.sum())
@@ -93,7 +121,7 @@ def measure_aperture(
             selected = variance[aperture | sky]
             if np.all(np.isfinite(selected) & (selected > 0)):
                 total = variance[aperture].sum(dtype=float)
-                total += (n_aperture / n_sky) ** 2 * variance[sky].sum(dtype=float)
+                total += (np.pi / 2) * (n_aperture / n_sky) ** 2 * variance[sky].sum(dtype=float)
                 uncertainty = float(np.sqrt(total) * scale)
     result = ApertureMeasurement(
         float(signal * scale),
@@ -118,14 +146,16 @@ def measure_aperture(
     model_y = np.arange(np.ceil(y_min), np.floor(y_max) + 1)
     total_signal = model(model_x[None, :], model_y[:, None]).sum()
     model_cut = model(xx[None, :], yy[:, None])
-    recovered_signal = model_cut[aperture].sum() - n_aperture * model_cut[sky].mean()
+    recovered_signal = model_cut[aperture].sum() - n_aperture * np.median(model_cut[sky])
     if not (
         np.isfinite(total_signal)
         and np.isfinite(recovered_signal)
         and total_signal > 0
         and recovered_signal > 0
     ):
-        raise ValueError("The local ePSF has no usable aperture throughput.")
+        raise ApertureError(
+            ApertureReason.INVALID_INPUT, "The local ePSF has no usable aperture throughput."
+        )
     throughput = float(recovered_signal / total_signal)
     return replace(
         result,
@@ -150,7 +180,10 @@ def measure_fits_aperture(
     observation = read_observation(path)
     with fits.open(path, lazy_load_hdus=True) as hdus:
         if correct_epsf and "EPSF" not in hdus:
-            raise ValueError("Aperture correction requires an embedded EPSF extension.")
+            raise ApertureError(
+                ApertureReason.INVALID_INPUT,
+                "Aperture correction requires an embedded EPSF extension.",
+            )
         result = measure_aperture(
             observation,
             position,

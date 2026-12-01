@@ -19,8 +19,11 @@ from spherex_reduction.footprint import (
     MIN_OVERLAP_DEG2,
     Footprint,
     FootprintIndex,
+    footprint_from_row,
     footprint_from_wcs,
+    footprint_row,
     overlap,
+    ra_dec,
 )
 from spherex_reduction.observation_index import index_fits, record_from_header
 from spherex_reduction.wcs import celestial_wcs, pixel_to_sky, sky_to_pixel
@@ -213,6 +216,38 @@ def test_not_star_shaped_is_refused():
 def test_too_large_is_refused():
     with pytest.raises(ValueError, match="too large"):
         Footprint.from_ra_dec([0, 120, 240], [0, 0, 0], centre_ra_dec=(0, 90))
+
+
+# --- database rows (schema v2.2) ----------------------------------------------
+
+
+@pytest.mark.parametrize("ra, dec", [(150.0, 30.0), (0.0, 0.0), (0.0, 90.0), (300.0, -89.0)])
+def test_row_round_trip_keeps_the_footprint(ra, dec):
+    fp = footprint(ra, dec, rotation_deg=17.0)
+    row = footprint_row(fp)
+    assert row["samples_per_edge"] == 16
+    assert len(row["vertex_ra_deg"]) == len(row["vertex_dec_deg"]) == 64
+    assert all(0.0 <= v < 360.0 for v in row["vertex_ra_deg"])
+    assert all(-90.0 <= v <= 90.0 for v in row["vertex_dec_deg"])
+    norm = row["centre_x"] ** 2 + row["centre_y"] ** 2 + row["centre_z"] ** 2
+    assert abs(norm - 1) <= 1e-12  # the database allows 1e-9
+    assert 0 < row["cap_radius_deg"] < 60
+    back = footprint_from_row(row)
+    assert back.area_deg2 == pytest.approx(fp.area_deg2, rel=1e-12)
+    assert back.radius_deg == pytest.approx(row["cap_radius_deg"], abs=1e-12)
+    assert overlap(back, fp).fraction_of_a == pytest.approx(1.0, abs=1e-9)
+
+
+def test_ra_never_rounds_up_to_360():
+    tiny_negative = np.array([[1.0, -1e-17, 0.0]])
+    ra, _ = ra_dec(tiny_negative)
+    assert 0.0 <= ra[0] < 360.0
+
+
+def test_row_needs_four_equal_sides():
+    triangle = Footprint.from_ra_dec([0, 1, 0.5], [0, 0, 1])
+    with pytest.raises(ValueError, match="4 sides"):
+        footprint_row(triangle)
 
 
 # --- index -----------------------------------------------------------------

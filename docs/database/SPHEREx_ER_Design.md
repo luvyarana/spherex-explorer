@@ -52,7 +52,7 @@ Changes from the brief (all deliberate):
 
 **OBSERVATION** — `observation_id` surrogate; `archive_id` IRSA identifier; `band_id` FK, NOT NULL under A1; `observation_time` timestamptz (mid-exposure, UTC), NOT NULL because ordering and track epochs depend on it; `ra_center_deg ∈ [0,360)`, `dec_center_deg ∈ [−90,90]` (ICRS, taken from the FITS header); `data_product` free label; `fits_uri` path/URI, deliberately **not unique** (a path is not an archive guarantee; `archive_id` already blocks duplicate ingestion).
 
-**SPATIAL_FOOTPRINT** — `sky_region` PostgreSQL built-in `polygon` of `(ra, dec)` degrees: a *planar* approximation, no extension needed, no RA wrap-around or pole handling. Exact spherical tests are done in Astropy; PostGIS/pgSphere are future options.
+**SPATIAL_FOOTPRINT** — `sky_region` PostgreSQL built-in `polygon` of `(ra, dec)` degrees: a *planar* approximation, no extension needed, no RA wrap-around or pole handling. Exact spherical tests are done in Astropy; PostGIS/pgSphere are future options. **Schema v2.2** replaces this with the outline on the sphere (vertex arrays, centre unit vector, cap radius); see decision 8 in [assumptions.md](assumptions.md).
 
 **COMPARISON_JOB** — `created_at`; `status ∈ {pending, running, succeeded, failed}`; `parameters` jsonb object; `error_message` only when `status='failed'` (CHECK).
 
