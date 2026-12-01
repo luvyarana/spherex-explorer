@@ -2,7 +2,7 @@
 
 Four SPHEREx Level 2 images, two from pipeline l2b-v20 and two from DR1
 (l2b-v27), round-trip pixel → sky → pixel to within 6.9 × 10⁻⁷ pixel
-everywhere on the detector, far inside the proposed tolerance of 0.001
+everywhere on the detector, far inside the agreed tolerance of 0.001
 pixel. IRSA's MOST times are exposure starts, not midpoints. The
 conventions below are implemented in
 `workers/reduction/spherex_reduction/wcs.py` and tested in `tests/test_wcs.py`.
@@ -69,10 +69,11 @@ This checks that each WCS inverts consistently. It does not measure
 absolute astrometry or how well two epochs register; those belong to
 tasks 13 and A11.
 
-**Proposed tolerance: 0.001 pixel (about 0.006″).** This is three orders of
+**Agreed tolerance: 0.001 pixel (about 0.006″).** This is three orders of
 magnitude above the measured error and three orders below the scatter in the
-Task 6 cross-epoch check (median 0.588″). It needs Sainy's agreement to become the
-"agreed tolerance" in the task 5 acceptance criteria.
+Task 6 cross-epoch check (median 0.588″). Luvya proposed it and Sainy agreed
+on 1 December 2026, so it is the "agreed tolerance" in the Task 5 acceptance
+criteria. `ROUND_TRIP_TOLERANCE_PIX` in `wcs.py` holds it.
 
 Synthetic tests cover what these four images do not: an image straddling RA
 0°/360° and an image containing the celestial pole both round-trip within the
@@ -109,10 +110,13 @@ predicted position by 23.28 × 57.56 ÷ 3600 = 0.37″.
 For comparisons with JPL ephemerides, convert UTC to TDB with Astropy
 (`Time.tdb`); the code keeps the header's own scale and never relabels it.
 
-## Open points
+## Status
 
-- Sainy to confirm the proposed 0.001-pixel tolerance, so that it becomes the
-  "agreed tolerance" in the Task 5 acceptance criteria.
+All Task 5 acceptance criteria are met: known points round-trip within the
+agreed tolerance on l2b-v20 and DR1 files, and the frame (ICRS), epoch
+convention (`DATE-AVG`, the exposure midpoint) and time scale (UTC, from
+`TIMESYS`) are explicit.
 
-Closed on 1 December by Sainy's DR1 checks: the round trip on DR1
-(l2b-v27) files, and MOST times being exposure starts.
+Closed on 1 December: the round trip on DR1 (l2b-v27) files and MOST times
+being exposure starts (Sainy's DR1 checks), and the tolerance (agreed by
+Sainy).

@@ -123,6 +123,7 @@ def noise_arrays(image, variance, flags, bits: dict[str, int], reject=None):
     and strictly positive, and its flags pass :func:`reject_mask`. The default
     keeps only informational flags. Pass ``reject`` to override the rejection
     policy for documented bits.
+    Zero or negative variance is invalid, never "no noise".
     """
     image = np.asarray(image, dtype=float)
     var = np.asarray(variance, dtype=float)
