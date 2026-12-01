@@ -72,3 +72,24 @@ def test_missing_variance_preserves_flux_without_reporting_limit(science_frame):
     assert isfinite(result.aperture.flux_ujy)
     assert result.aperture.independent_pixel_uncertainty_ujy is None
     assert result.upper_limit is None
+
+
+@pytest.mark.parametrize("true_flux", [0.0, 12.0])
+def test_gaussian_limit_coverage_under_independent_noise(measurement, true_flux):
+    import numpy as np
+
+    sigma = measurement.independent_pixel_uncertainty_ujy
+    multiplier = 1.645
+    rng = np.random.default_rng(42)
+    samples = rng.normal(true_flux, sigma, 10_000)
+    limits = [
+        gaussian_aperture_upper_limit(
+            replace(measurement, flux_ujy=float(sample)), sigma_multiplier=multiplier
+        )
+        for sample in samples
+    ]
+    coverage = np.mean([limit.flux_ujy >= true_flux for limit in limits])
+    if true_flux == 0:
+        assert coverage == 1
+    else:
+        assert coverage == pytest.approx(limits[0].confidence, abs=0.01)
