@@ -244,8 +244,12 @@ The two cached Ophelia DR1 D2 exposures (`0538_4` and `0552_1`) have
 11.403 deg² of shared sky and midpoints 81.327 hours apart, measured from
 their FITS headers with the A10 footprint code. They now support the
 independent-background two-epoch injection above. The other two cached DR1
-exposures cover M101 and have zero overlap with either Ophelia frame, so this
-cache has no third Ophelia epoch for testing the linear-motion residuals.
+M101 exposures are `level2_2025W19_2B_0346_1D2_spx_l2b-v27-2026-198.fits`
+and `level2_2025W20_2D_0065_1D2_spx_l2b-v27-2026-198.fits`. They have zero
+overlap with either Ophelia frame, so this cache has no third Ophelia epoch
+for testing the linear-motion residuals. These are the cached `0346_1` and
+`0065_1` observations; the Task 6 M101 passband pair `0346_4` / `0584_2` is
+a separate pair.
 
 ### Prediction-seeded real-object track
 
