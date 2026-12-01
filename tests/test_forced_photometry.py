@@ -128,3 +128,16 @@ def test_track_prediction_uses_midpoint_and_preserves_measurement_options(tmp_pa
     assert calls[0][2] == dict(radius=2.5, annulus=(5, 9), limit_sigma=3, correct_epsf=True)
     with pytest.raises(ValueError, match="scalar SkyCoord"):
         module.measure_track_position(path, lambda time: None, radius=2.5, annulus=(5, 9))
+
+    from spherex_reduction.photometry import ApertureError, ApertureReason
+
+    for reason in ApertureReason:
+        failure = ApertureError(reason, "measurement refused")
+
+        def refuse(*args, error=failure, **kwargs):
+            raise error
+
+        monkeypatch.setattr(module, "measure_fixed_position", refuse)
+        with pytest.raises(ApertureError) as caught:
+            module.measure_track_position(path, predict, radius=2.5, annulus=(5, 9))
+        assert caught.value is failure
