@@ -107,8 +107,11 @@ def _bright_star(path):
 def test_wavelength_comes_from_the_measured_pixel():
     star = _bright_star(SAMPLE)
     samples = [spectral_sample(p, star, radius=2.5, annulus=(5, 9)) for p in (SAMPLE, SAMPLE_2)]
+    stored = spectral_sample(SAMPLE, star, radius=2.5, annulus=(5, 9), archive_id="level2_stored")
+    assert stored.archive_id == "level2_stored" and stored.flux_ujy == samples[0].flux_ujy
     for path, s in zip((SAMPLE, SAMPLE_2), samples, strict=True):
         assert s.status == "measured" and s.flux_ujy > 0
+        assert s.archive_id == os.path.basename(path).removesuffix(".fits")
         with fits.open(path) as hdus:
             header = hdus["IMAGE"].header
             x, y = (float(v) for v in sky_to_pixel(celestial_wcs(header), star))

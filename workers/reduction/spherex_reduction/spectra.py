@@ -92,11 +92,13 @@ def spectral_sample(
     radius: float,
     annulus: tuple[float, float],
     correct_epsf: bool = False,
+    archive_id: str | None = None,
 ) -> SpectralSample:
     """Measure one exposure of a source as a spectral sample.
 
     A masked aperture or a position off the image gives a sample with that
-    status and no flux; other errors (bad inputs) are raised.
+    status and no flux; other errors (bad inputs) are raised. Pass the stored
+    ``archive_id`` when the local file was renamed; it defaults to the file name.
     """
     path = Path(path)
     with fits.open(path, lazy_load_hdus=True) as hdus:
@@ -107,7 +109,7 @@ def spectral_sample(
         on_image = on_image and -0.5 <= x <= shape[1] - 0.5 and -0.5 <= y <= shape[0] - 0.5
         wave_wcs = spectral_wcs(hdus, header)
         local = wavelength_at(wave_wcs, x, y) if (wave_wcs is not None and on_image) else None
-    archive_id = path.name.removesuffix(".fits")
+    archive_id = archive_id or path.name.removesuffix(".fits")
     time = observation_midpoint(header).utc
     try:
         m = measure_fits_aperture(
