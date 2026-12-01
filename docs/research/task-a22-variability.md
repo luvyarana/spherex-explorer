@@ -7,6 +7,11 @@ calibrated Gaussian errors. By default fewer than three usable epochs
 yield no statistic. The p-value describes evidence against constant flux
 under those assumptions.
 
+`mean_flux_uncertainty_ujy` reports the independent-error uncertainty of the
+weighted mean, `1 / sqrt(sum(1 / sigma²))`. The calculation rescales the
+uncertainties before squaring to support very large or small finite inputs.
+It does not include shared calibration error.
+
 Keep upper-limit points, masked and uncovered epochs, and measurements
 without usable uncertainties out of this baseline test. Passband
 compatibility is established upstream. The calculation assumes independent

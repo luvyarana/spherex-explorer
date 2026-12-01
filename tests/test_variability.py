@@ -11,6 +11,13 @@ def test_constant_signed_measurements():
     assert result.chi_squared == pytest.approx(0)
     assert result.degrees_of_freedom == 2
     assert result.p_value == pytest.approx(1)
+    assert result.mean_flux_uncertainty_ujy == pytest.approx(6 / 7)
+
+
+@pytest.mark.parametrize("scale", [1e-200, 1.0, 1e200])
+def test_mean_uncertainty_scales_without_squaring_extreme_errors(scale):
+    result = assess_constant_flux([0, 0, 0], np.array([1, 2, 3]) * scale)
+    assert result.mean_flux_uncertainty_ujy / scale == pytest.approx(6 / 7)
 
 
 def test_varying_measurements_use_their_individual_uncertainties():

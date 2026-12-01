@@ -14,6 +14,7 @@ class ConstantFluxTest:
     chi_squared: float
     degrees_of_freedom: int
     p_value: float
+    mean_flux_uncertainty_ujy: float
 
 
 def assess_constant_flux(
@@ -38,6 +39,7 @@ def assess_constant_flux(
 
     # Normalize before multiplying by flux so the weighted mean stays in range.
     weights = (sigma.min() / sigma) ** 2
+    mean_uncertainty = float(sigma.min() / np.sqrt(weights.sum()))
     weights /= weights.sum()
     mean = float(weights @ flux)
     with np.errstate(over="ignore", invalid="ignore"):
@@ -50,4 +52,6 @@ def assess_constant_flux(
     if not np.isfinite(statistic):
         return None
     dof = flux.size - 1
-    return ConstantFluxTest(flux.size, mean, statistic, dof, float(chi2.sf(statistic, dof)))
+    return ConstantFluxTest(
+        flux.size, mean, statistic, dof, float(chi2.sf(statistic, dof)), mean_uncertainty
+    )
