@@ -2,6 +2,7 @@
 
 import hashlib
 import math
+import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -41,8 +42,9 @@ class _NoRedirect(HTTPRedirectHandler):
 class IngestManifest:
     """Provenance for a successfully retrieved archive product."""
 
-    source_id: str
-    release: str
+    archive_id: str
+    data_release: str
+    local_path: Path
     source_url: str
     retrieved_at: str
     size_bytes: int
@@ -53,23 +55,34 @@ def download_product(
     url: str,
     destination: Path,
     *,
-    source_id: str,
-    release: str,
     max_bytes: int,
     timeout: float = 30,
     attempts: int = 3,
 ) -> IngestManifest:
     """Download a complete product, retrying transient failures within a fixed budget."""
     validate_archive_url(url)
-    if not source_id.strip() or not release.strip():
-        raise ValueError("Source ID and release are required.")
+    path = urlsplit(url).path
+    product = re.fullmatch(
+        r"/ibe/data/spherex/([a-z0-9_-]+)/level2/(?:[A-Za-z0-9_-]+/)*"
+        r"(level2_[A-Za-z0-9_-]+)\.fits",
+        path,
+    )
+    if product is None:
+        raise ValueError("Expected an IRSA SPHEREx Level 2 FITS product path.")
+    data_release, archive_id = product.groups()
     if max_bytes <= 0 or not math.isfinite(timeout) or timeout <= 0 or attempts < 1:
         raise ValueError("The size limit, timeout and attempt count must be positive.")
     for attempt in range(attempts):
         try:
             received, sha256 = _download_once(url, destination, max_bytes, timeout)
             return IngestManifest(
-                source_id, release, url, datetime.now(UTC).isoformat(), received, sha256
+                archive_id,
+                data_release,
+                destination,
+                url,
+                datetime.now(UTC).isoformat(),
+                received,
+                sha256,
             )
         except HTTPError as error:
             if error.code not in {429, 500, 502, 503, 504} or attempt == attempts - 1:
