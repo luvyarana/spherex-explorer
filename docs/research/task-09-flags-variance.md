@@ -85,9 +85,11 @@ Agreed with Sainy on 1 December for V1:
 | `MP_DICHROIC` | Keep, and carry it as a calibration warning | Keep, with the same warning |
 | `MP_FULLSAMPLE` | Keep | Keep |
 
-`noise_arrays` decides only whether a pixel is usable at all. Excluding
-`MP_SOURCE` from sky estimation is a second mask that the background step
-builds by excluding `MP_SOURCE` from the valid pixels.
+`noise_arrays` with its default policy decides whether a pixel is usable for
+source measurement. For sky estimation, pass the named sky policy:
+`noise_arrays(image, variance, flags, bits, reject=sky_reject(bits))`. It
+rejects everything the default rejects, plus `MP_SOURCE`
+(`SKY_INFORMATIONAL` keeps only `MP_FULLSAMPLE` and `MP_DICHROIC`).
 
 ## Invalid samples never become zero noise
 

@@ -9,6 +9,10 @@ The Classical V1 default keeps only the informational flags MP_SOURCE,
 MP_FULLSAMPLE and MP_DICHROIC. All other set bits, including MP_TRANSIENT
 and undocumented bits, make a pixel unusable.
 
+Sky (background) estimation uses a stricter, named policy: the same, but
+MP_SOURCE is also rejected, because a star would bias the sky level. Pass
+``reject=sky_reject(bits)`` to :func:`reject_mask` or :func:`noise_arrays`.
+
 Variance, standard deviation and weight are kept distinct:
 
 * variance  ``V``              (image unit squared, e.g. (MJy/sr)^2)
@@ -49,7 +53,22 @@ DEFAULT_REJECT: frozenset[str] = frozenset(
 )
 
 
+#: Flags that describe a pixel without making it unusable (source measurement).
 INFORMATIONAL = frozenset({"MP_SOURCE", "MP_FULLSAMPLE", "MP_DICHROIC"})
+
+#: Flags kept when estimating the sky background (task 10): MP_SOURCE is
+#: excluded because a known star would bias the sky level. Agreed 1 Dec 2026.
+SKY_INFORMATIONAL = INFORMATIONAL - {"MP_SOURCE"}
+
+
+def sky_reject(bits: dict[str, int]) -> set[str]:
+    """Documented flag names to reject when estimating the sky background.
+
+    Use as ``noise_arrays(image, variance, flags, bits, reject=sky_reject(bits))``.
+    Every documented flag except MP_FULLSAMPLE and MP_DICHROIC is rejected, and
+    undocumented set bits are always rejected by :func:`reject_mask`.
+    """
+    return set(bits) - SKY_INFORMATIONAL
 
 
 def flag_bits(header: fits.Header) -> dict[str, int]:
