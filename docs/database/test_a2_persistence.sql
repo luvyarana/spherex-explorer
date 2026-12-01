@@ -7,6 +7,7 @@ DECLARE
     reference_id bigint;
     target_id bigint;
     comparison_id bigint;
+    rejected_job_id bigint;
     checksum text := repeat('a', 64);
 BEGIN
     INSERT INTO spectral_band (band_name, wavelength_min_um, wavelength_max_um)
@@ -57,6 +58,24 @@ BEGIN
           AND input_order = 2 AND plane_selector = 'primary'
     ) THEN
         RAISE EXCEPTION 'A2 target lineage did not round-trip';
+    END IF;
+    BEGIN
+        INSERT INTO comparison_job (job_type, parameters)
+        VALUES ('comparison', '{"fixture":"a2-invalid"}')
+        RETURNING job_id INTO rejected_job_id;
+
+        INSERT INTO comparison_input (job_id, observation_id, plane_selector, input_order)
+        VALUES (rejected_job_id, reference_id, 'primary', 1),
+               (rejected_job_id, -1, 'primary', 2);
+
+        RAISE EXCEPTION 'A2 accepted a comparison input with no observation';
+    EXCEPTION WHEN foreign_key_violation THEN
+        NULL;
+    END;
+
+    IF EXISTS (SELECT 1 FROM comparison_job WHERE job_id = rejected_job_id)
+       OR EXISTS (SELECT 1 FROM comparison_input WHERE job_id = rejected_job_id) THEN
+        RAISE EXCEPTION 'A2 left a partial comparison after an invalid input';
     END IF;
 END;
 $$;
