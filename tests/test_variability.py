@@ -117,3 +117,36 @@ def test_passband_series_excludes_limits_gaps_and_missing_uncertainty():
     with pytest.raises(ValueError, match="distinct observations"):
         assess_passband_series(points + [points[0]])
     assert assess_passband_series(points[1:]) is None
+
+
+@pytest.mark.parametrize("uncertainty", [None, 0, -1, float("nan"), float("inf")])
+def test_passband_series_omits_unusable_uncertainties(uncertainty):
+    from types import SimpleNamespace
+
+    from spherex_reduction.variability import assess_passband_series
+
+    points = [
+        SimpleNamespace(archive_id=str(i), status="measured", flux_ujy=-2, flux_uncertainty_ujy=1)
+        for i in range(3)
+    ]
+    points.append(
+        SimpleNamespace(
+            archive_id="bad", status="measured", flux_ujy=999, flux_uncertainty_ujy=uncertainty
+        )
+    )
+    result = assess_passband_series(iter(points))
+    assert result.sample_count == 3
+    assert result.mean_flux_ujy == pytest.approx(-2)
+
+
+@pytest.mark.parametrize("flux", [None, float("nan"), float("inf")])
+def test_passband_series_refuses_invalid_measured_flux(flux):
+    from types import SimpleNamespace
+
+    from spherex_reduction.variability import assess_passband_series
+
+    point = SimpleNamespace(
+        archive_id="bad", status="measured", flux_ujy=flux, flux_uncertainty_ujy=1
+    )
+    with pytest.raises(ValueError, match="finite flux"):
+        assess_passband_series([point])
