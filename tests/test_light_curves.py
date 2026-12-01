@@ -147,3 +147,49 @@ def test_ophelia_corrected_flux_and_limit_share_provenance():
     expected_limit = result.flux_ujy + 3 * result.flux_uncertainty_ujy
     assert result.upper_limit_ujy == pytest.approx(expected_limit)
     assert result.wavelength_provenance == "IMAGE alternate WCS W / WCS-WAVE"
+
+
+def test_automatic_groups_require_all_pairs_to_be_compatible():
+    from dataclasses import replace
+
+    from spherex_reduction.spectral_comparison import SpectralMeasurement
+
+    sample = SpectralMeasurement(
+        "A",
+        2,
+        "dr1/l2b-v27/1",
+        "aperture",
+        2.5,
+        False,
+        "uJy",
+        "measured",
+        "local_response",
+        1.0,
+        0.04,
+        12,
+        1,
+    )
+    first = LightCurvePoint(
+        "A",
+        "primary",
+        Time("2025-08-01"),
+        None,
+        LightCurveStatus.MEASURED,
+        comparison_measurement=sample,
+    )
+
+    def point(name, date, **changes):
+        return replace(
+            first,
+            archive_id=name,
+            observation_time=Time(date),
+            comparison_measurement=replace(sample, archive_id=name, **changes),
+        )
+
+    second = point("B", "2025-08-02", wavelength_um=1.006)
+    third = point("C", "2025-08-03", wavelength_um=1.012)
+    other_release = point("D", "2025-08-04", calibration="qr3/l2b-v27/1")
+    limit = replace(second, status=LightCurveStatus.UPPER_LIMIT)
+    curve = assemble_light_curve([other_release, third, second, first, limit])
+    assert tuple(curve.passbands.values()) == ((first, second), (third,), (other_release,))
+    assert curve.unassigned == (limit,)
