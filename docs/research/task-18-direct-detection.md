@@ -43,3 +43,31 @@ About 32–39% of candidates received the possible-spike flag across these runs.
 A compact astronomical source can produce the same pattern when its adjacent
 pixels fall below threshold. Measuring artifact rates and completeness requires
 labeled candidates or injected sources.
+
+## Injected source recovery on DR1 backgrounds
+
+Used the same four frames and selected 200 random 11 × 11 cutouts per frame
+with NumPy seed 18. Every cutout pixel had to be usable and below SNR 5
+before injection. Each cutout retained the full-frame sky subtraction and
+its original variance. At each location, a pixel-centre-sampled Gaussian
+with σ = 1.2 pixels was offset uniformly by up to half a pixel in each axis.
+The injected amplitude was scaled so the central sample added 6, 10, or 20
+times the local noise. Each configuration reused the same locations and
+offsets. A recovery required a candidate peak within two pixels of the
+injected centre. Where several peaks matched, the highest-SNR peak supplied
+the spike flag.
+
+| Detection threshold | Added central SNR | Recovered / 800 | Flagged among recovered |
+| ---: | ---: | ---: | ---: |
+| 5 | 6 | 764 (95.5%) | 96 (12.6%) |
+| 5 | 10 | 800 (100%) | 0 |
+| 5 | 20 | 800 (100%) | 0 |
+| 8 | 6 | 78 (9.8%) | 64 (82.1%) |
+| 8 | 10 | 788 (98.5%) | 77 (9.8%) |
+| 8 | 20 | 800 (100%) | 0 |
+
+The possible-spike diagnostic also flags recovered compact sources, especially
+near the detection threshold. Keep it as a review flag. These recovery rates
+apply to clean cutouts and this Gaussian profile. Masked or crowded locations,
+different source profiles, and the false-positive rate across a full frame
+remain unmeasured.
