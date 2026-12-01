@@ -27,6 +27,25 @@ BEGIN;
 
 LOCK TABLE spatial_footprint IN SHARE ROW EXCLUSIVE MODE;
 
+-- True when every vertex lies within cap_radius_deg of the centre (with
+-- 1e-9 degree of rounding slack). The SQL shortlist trusts the cap: an
+-- undersized cap would hide real overlaps from it. With caps under 60
+-- degrees (a convex region), enclosing every vertex also encloses the
+-- great-circle edges and the whole outline. Used by a CHECK below, so the
+-- rule holds for every write, not only those made through footprint.py.
+CREATE FUNCTION footprint_cap_encloses(p_ra double precision[], p_dec double precision[],
+                                       p_x double precision, p_y double precision,
+                                       p_z double precision, p_radius_deg double precision)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT bool_and(
+               cos(radians(v.d)) * cos(radians(v.r)) * p_x
+             + cos(radians(v.d)) * sin(radians(v.r)) * p_y
+             + sin(radians(v.d)) * p_z
+             >= cos(radians(p_radius_deg + 1e-9)))
+      FROM unnest(p_ra, p_dec) AS v(r, d)
+$$;
+
 ALTER TABLE spatial_footprint
     ALTER COLUMN sky_region DROP NOT NULL,
     ADD COLUMN vertex_ra_deg    double precision[],
@@ -63,7 +82,11 @@ ALTER TABLE spatial_footprint
     ADD CONSTRAINT ck_footprint_cap_radius CHECK (
         cap_radius_deg IS NULL OR (cap_radius_deg > 0 AND cap_radius_deg < 60)),
     ADD CONSTRAINT ck_footprint_samples CHECK (
-        samples_per_edge IS NULL OR samples_per_edge >= 1);
+        samples_per_edge IS NULL OR samples_per_edge >= 1),
+    -- the bounding cap must contain the whole outline (Sainy, PR #11)
+    ADD CONSTRAINT ck_footprint_cap_encloses_outline CHECK (
+        vertex_ra_deg IS NULL OR footprint_cap_encloses(
+            vertex_ra_deg, vertex_dec_deg, centre_x, centre_y, centre_z, cap_radius_deg));
 
 -- Declination-band prefilter: z = sin(dec), so a B-tree range on centre_z
 -- is a range in declination, and it works at the poles too.

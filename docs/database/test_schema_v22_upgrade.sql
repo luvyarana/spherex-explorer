@@ -32,7 +32,7 @@ SELECT pg_temp.check('they are never shortlisted until regenerated',
 SELECT pg_temp.check('sky_region is now optional', (SELECT is_nullable FROM information_schema.columns
   WHERE table_name = 'spatial_footprint' AND column_name = 'sky_region') = 'YES');
 -- regenerating one row (as footprint_store.regenerate_footprints does)
-UPDATE spatial_footprint SET vertex_ra_deg = ARRAY[0.5,1.5,1.5,0.5], vertex_dec_deg = ARRAY[-0.5,-0.5,0.5,0.5],
+UPDATE spatial_footprint SET vertex_ra_deg = ARRAY[359.5,0.5,0.5,359.5], vertex_dec_deg = ARRAY[-0.5,-0.5,0.5,0.5],
   centre_x = 1, centre_y = 0, centre_z = 0, cap_radius_deg = 0.71, samples_per_edge = 1
  WHERE observation_id = (SELECT observation_id FROM observation WHERE archive_id = 'level2_u22_a');
 SELECT pg_temp.check('a regenerated row is found and keeps its sky_region',

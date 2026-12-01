@@ -15,7 +15,7 @@ INSERT INTO spectral_band(band_name,wavelength_min_um,wavelength_max_um) VALUES 
 INSERT INTO observation(archive_id,band_id,observation_time,ra_center_deg,dec_center_deg,data_product,fits_uri)
   SELECT 'level2_r22_'||x, band_id, now(), 1, 1, 'spectral_image', '/d/'||x||'.fits' FROM spectral_band, unnest(ARRAY['both','sphere']) x WHERE band_name='R22';
 INSERT INTO spatial_footprint(observation_id, sky_region, vertex_ra_deg, vertex_dec_deg, centre_x, centre_y, centre_z, cap_radius_deg, samples_per_edge)
-  SELECT observation_id, '((0,0),(1,0),(1,1))', ARRAY[0.5,1.5,1.5,0.5], ARRAY[-0.5,-0.5,0.5,0.5], 1, 0, 0, 0.71, 1
+  SELECT observation_id, '((0,0),(1,0),(1,1))', ARRAY[359.5,0.5,0.5,359.5], ARRAY[-0.5,-0.5,0.5,0.5], 1, 0, 0, 0.71, 1
     FROM observation WHERE archive_id = 'level2_r22_both';
 INSERT INTO spatial_footprint(observation_id, vertex_ra_deg, vertex_dec_deg, centre_x, centre_y, centre_z, cap_radius_deg, samples_per_edge)
   SELECT observation_id, ARRAY[359.5,0.5,0.5,359.5], ARRAY[-0.5,-0.5,0.5,0.5], 1, 0, 0, 0.71, 1

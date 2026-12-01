@@ -45,7 +45,7 @@ CREATE FUNCTION pg_temp.bad(col text, val text) RETURNS text AS $$
     CASE col WHEN 'x'   THEN val ELSE '1' END,
     CASE col WHEN 'y'   THEN val ELSE '0' END,
     CASE col WHEN 'z'   THEN val ELSE '0' END,
-    CASE col WHEN 'r'   THEN val ELSE '1.5' END,
+    CASE col WHEN 'r'   THEN val ELSE '2.5' END,
     CASE col WHEN 'k'   THEN val ELSE '1' END);
 $$ LANGUAGE sql;
 
@@ -74,6 +74,14 @@ SELECT pg_temp.expect_fail('zero cap radius rejected', pg_temp.bad('r', '0'));
 SELECT pg_temp.expect_fail('cap radius of 60 degrees rejected', pg_temp.bad('r', '60'));
 SELECT pg_temp.expect_fail('zero samples per edge rejected', pg_temp.bad('k', '0'));
 SELECT pg_temp.expect_fail('second footprint for one observation still rejected', $$SELECT pg_temp.put('ok', 150, 30, 2.5)$$);
+
+-- 3b. the cap must enclose the outline (Sainy, PR #11): an undersized cap
+-- would hide the footprint from the SQL shortlist. The template's farthest
+-- vertex, (2, 1), is 2.23598 degrees from the centre (1, 0, 0) = RA 0, Dec 0.
+SELECT pg_temp.expect_fail('cap smaller than the outline rejected (2 deg vs 0.01 deg)', $$INSERT INTO spatial_footprint(observation_id, vertex_ra_deg, vertex_dec_deg, centre_x, centre_y, centre_z, cap_radius_deg, samples_per_edge) SELECT pg_temp.obs('bad'), ARRAY[359,1,1,359], ARRAY[-1,-1,1,1], 1, 0, 0, 0.01, 1$$);
+SELECT pg_temp.expect_fail('cap just short of the farthest vertex rejected', pg_temp.bad('r', '2.2359'));
+SELECT pg_temp.expect_ok('cap just enclosing the farthest vertex accepted', pg_temp.bad('r', '2.2360') || '; DELETE FROM spatial_footprint WHERE observation_id = pg_temp.obs(''bad'')');
+SELECT pg_temp.expect_fail('shrinking an existing cap below its outline rejected', $$UPDATE spatial_footprint SET cap_radius_deg = 0.5 WHERE observation_id = pg_temp.obs('ok')$$);
 
 -- 4. candidate search across RA 0 and the poles
 SELECT pg_temp.put('wrapA', 359.0, 0, 2.5);

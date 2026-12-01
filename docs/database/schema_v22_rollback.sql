@@ -26,6 +26,7 @@ DROP FUNCTION footprint_candidates(double precision, double precision, double pr
 DROP INDEX ix_footprint_centre_z;
 
 ALTER TABLE spatial_footprint
+    DROP CONSTRAINT ck_footprint_cap_encloses_outline,
     DROP CONSTRAINT ck_footprint_samples,
     DROP CONSTRAINT ck_footprint_cap_radius,
     DROP CONSTRAINT ck_footprint_centre_unit,
@@ -41,5 +42,8 @@ ALTER TABLE spatial_footprint
     DROP COLUMN vertex_dec_deg,
     DROP COLUMN vertex_ra_deg,
     ALTER COLUMN sky_region SET NOT NULL;
+
+DROP FUNCTION footprint_cap_encloses(double precision[], double precision[], double precision,
+                                    double precision, double precision, double precision);
 
 COMMIT;

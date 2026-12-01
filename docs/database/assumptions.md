@@ -172,6 +172,11 @@ SQL shortlists candidates with the cap test (`footprint_candidates`,
 band). `footprint.py` decides the exact overlap. No extension is needed; a
 spatial index can be revisited if queries get slow.
 
+The shortlist is only safe if each cap really contains its outline, so a
+check (`ck_footprint_cap_encloses_outline`) requires every stored vertex to
+lie within `cap_radius_deg` of the centre, for every write, not only those
+made through `footprint.py` (raised by Sainy in PR #11).
+
 Footprints stored before v2.2 keep their `sky_region` and are marked as
 needing regeneration. `footprint_store.regenerate_footprints` rebuilds them
 from each product's FITS WCS. `sky_region` is retired in a later version,
