@@ -105,6 +105,31 @@ short-baseline result is a caution: noise in stationary positions can create
 candidate pairs, so candidate status must remain review-only until controls
 with realistic source density and real-image injections are assessed.
 
+### Proposed Task 21 seed-significance rule
+
+To assess Luvya's proposed seed condition, I applied its pair-level bound to
+the existing catalog simulation: a seed is eligible only when
+`speed − 3 × sigma_max >= 0.5 arcsec/hour`, where `sigma_max` is the largest
+principal-axis uncertainty of the two-position rate. This is a post-hoc
+diagnostic on the current Task 21 candidates, not a change to Task 21's
+production seeding code. A candidate is counted as retained when at least one
+pair of its injected target detections clears the bound.
+
+| SNR | Injected tracks retained, supported cells | Full three-epoch tracks retained | Stationary false fields at 2 h (before → after) |
+| ---: | ---: | ---: | ---: |
+| 6 | 1,752/1,800 (97.3%) | 1,675/1,800 | 27/1,000 → 23/1,000 |
+| 10 | 1,799/1,800 (99.9%) | 1,797/1,800 | 30/1,000 → 18/1,000 |
+| 20 | 1,800/1,800 (100%) | 1,793/1,800 | 31/1,000 → 2/1,000 |
+
+The effect varies by tested cell. At SNR 6, 84 h baseline and 50 arcsec
+displacement (0.595 arcsec/hour), 170/199 associated injected tracks clear
+the bound. This indicates a completeness cost near the configured rate floor.
+Across 24 h stationary controls, the false-field counts changed from 15 to 2
+at SNR 6, 0 to 0 at SNR 10, and 1 to 1 at SNR 20; all 84 h counts remained
+zero. These four-source controls are too small to establish a real-field false
+candidate rate. The diagnostic supports testing the rule in Task 21, but does
+not establish a final sensitivity or acceptance threshold.
+
 ## Real-data feasibility
 
 The existing Task 22 report (`docs/research/task-22-motion.md`, “Ophelia
@@ -132,7 +157,8 @@ real-track check.
 - Do not use these results to reject tracks or set a final operating limit.
   Next validation should fit and associate the real-image injected detections,
   use independent epoch backgrounds, and test stationary fields with
-  realistic source density.
+  realistic source density. The seed-significance diagnostic is not yet run
+  in the production association implementation.
 
 ## Reproduction
 
