@@ -13,6 +13,9 @@ from .association import (
     hours_between,
 )
 
+# Provisional stellar proper-motion ceiling, using a Julian year.
+DEFAULT_STELLAR_CEILING_ARCSEC_PER_HOUR = 11 / (365.25 * 24)
+
 
 class MotionRegime(StrEnum):
     POSSIBLE_PROPER_MOTION = "possible_proper_motion"
@@ -34,9 +37,12 @@ class MotionEstimate:
         return self.dof == 0
 
     def motion_regime(
-        self, *, stellar_ceiling_arcsec_per_hour: float, sigma_multiplier: float = 3
+        self,
+        *,
+        stellar_ceiling_arcsec_per_hour: float = DEFAULT_STELLAR_CEILING_ARCSEC_PER_HOUR,
+        sigma_multiplier: float = 3,
     ) -> MotionRegime:
-        """Compare a conservative lower speed bound with a supplied stellar ceiling."""
+        """Compare a conservative lower speed bound with the provisional stellar ceiling."""
         if not np.isfinite(stellar_ceiling_arcsec_per_hour) or stellar_ceiling_arcsec_per_hour <= 0:
             raise ValueError("Stellar rate ceiling must be finite and positive.")
         if not np.isfinite(sigma_multiplier) or sigma_multiplier <= 0:
