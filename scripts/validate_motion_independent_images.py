@@ -61,6 +61,7 @@ def run(first_path: Path, second_path: Path, output: Path, *, trials: int = 50, 
         for snr in SNR_LEVELS:
             clean_trials = detected_both = associated = rate_recovered = 0
             absolute_rate_errors = []
+            peak_position_errors_pix = []
             for _ in range(trials):
                 positions = None
                 for _ in range(20_000):
@@ -104,6 +105,7 @@ def run(first_path: Path, second_path: Path, output: Path, *, trials: int = 50, 
                     peak = max(matches, key=lambda detection: detection.peak_snr)
                     peak_x = float(peak.peak_x + x_offset)
                     peak_y = float(peak.peak_y + y_offset)
+                    peak_position_errors_pix.append((peak_x - x, peak_y - y))
                     epoch_detections.append(
                         epoch_detection(
                             wcs,
@@ -155,6 +157,11 @@ def run(first_path: Path, second_path: Path, output: Path, *, trials: int = 50, 
                     "fitted_rates_in_window": rate_recovered,
                     "median_abs_rate_error_arcsec_per_hour": (
                         float(np.median(absolute_rate_errors)) if absolute_rate_errors else ""
+                    ),
+                    "peak_position_rms_pix": (
+                        float(np.sqrt(np.mean(np.sum(np.square(peak_position_errors_pix), axis=1))))
+                        if peak_position_errors_pix
+                        else ""
                     ),
                     "provisional_two_epoch_fit": True,
                 }
