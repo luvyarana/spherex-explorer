@@ -260,4 +260,31 @@ At the prediction for the corresponding epoch, the peak was 4.971
 and 3.821 MJy/sr, respectively. At the other epoch's prediction the
 peak was 0.614 and 0.462 MJy/sr, respectively. This confirms usable
 shared coverage in the two target neighborhoods. The pair remains a
-direct-source motion benchmark. Blind recovery is still pending.
+direct-source motion benchmark. See the full-frame recovery check below.
+
+## Full-frame source recovery
+
+I generated a detection list for each full image before evaluating any
+Ophelia prediction. I kept finite IMAGE data, positive finite VARIANCE,
+and zero or SOURCE-only FLAGS. For background estimation only, I filled
+excluded pixels with the frame-wide median of passing pixels and
+applied an 11 × 11 median filter. I divided the background-subtracted
+signal by the square root of variance at passing pixels. I retained
+7 × 7 local maxima with peak signal at least ten times the pixel noise
+and excluded the outer four pixels of each frame. I converted the
+integer pixel centers to sky positions using the Task 5 helper.
+
+| Exposure | Full-frame detections | Distance from nearest detection to same-epoch MOST position | Distance to nearest detection at other epoch's MOST position |
+| --- | ---: | ---: | ---: |
+| `2025W31_1A_0538_4` | 12,848 | 0.404 arcsec | 30.868 arcsec |
+| `2025W31_2A_0552_1` | 13,835 | 2.612 arcsec | 52.697 arcsec |
+
+The two nearest same-epoch peak pixels had signal-to-pixel-noise ratios
+of 57.9 and 51.3. Their sky positions are separated by 1895.08 arcseconds
+(31.58 arcminutes), compared with 1893.28 arcseconds between the MOST
+predictions. The detection step was independent of the predictions.
+The association was checked afterward against MOST. The measured shift
+here uses integer peak pixels, and MOST positions refer to the exposure
+starts. These results support choosing the pair for direct-source motion
+testing. They leave blind cross-epoch association, midpoint ephemerides,
+and calibrated astrometric uncertainties to later validation.
