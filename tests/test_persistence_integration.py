@@ -9,7 +9,7 @@ import pytest
 
 from spherex_reduction.persistence import (
     ComparisonInput,
-    ObservationRecord,
+    ObservationRow,
     insert_comparison,
     insert_observation,
 )
@@ -37,7 +37,7 @@ def test_observation_and_comparison_round_trip():
             )
             midpoint = datetime(2025, 8, 1, tzinfo=UTC)
             records = [
-                ObservationRecord(
+                ObservationRow(
                     f"{prefix}-{name}",
                     band,
                     midpoint,

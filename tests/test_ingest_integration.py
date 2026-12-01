@@ -41,7 +41,7 @@ def test_downloaded_fits_and_manifest_round_trip(monkeypatch, tmp_path):
     opener = MagicMock()
     opener.open.return_value = response
     monkeypatch.setattr(archive, "build_opener", lambda handler: opener)
-    target = tmp_path / f"{name}.fits"
+    target = tmp_path / "local-copy.fits"
     manifest = archive.download_product(url, target, max_bytes=len(payload))
     assert target.read_bytes() == payload
 

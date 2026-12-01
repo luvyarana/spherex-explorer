@@ -18,7 +18,7 @@ class DatabaseConnection(Protocol):
 
 
 @dataclass(frozen=True)
-class ObservationRecord:
+class ObservationRow:
     archive_id: str
     band_id: int
     observation_time: datetime
@@ -33,7 +33,7 @@ class ObservationRecord:
     native_time_scale: str | None = None
 
 
-async def insert_observation(db: DatabaseConnection, record: ObservationRecord) -> int:
+async def insert_observation(db: DatabaseConnection, record: ObservationRow) -> int:
     """Insert one product and return its database ID. Duplicate archive IDs fail."""
     return await db.fetchval(
         """

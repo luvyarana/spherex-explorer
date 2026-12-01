@@ -1,36 +1,31 @@
-"""Persist a downloaded Level 2 archive product as a v2 observation."""
+"""Persist a downloaded Level 2 archive product as an observation."""
 
-from datetime import UTC, datetime
+from datetime import datetime
+
+from astropy.io import fits
 
 from spherex_reduction.archive import IngestManifest
-from spherex_reduction.fits_reader import read_observation
-from spherex_reduction.persistence import DatabaseConnection, ObservationRecord, insert_observation
-from spherex_reduction.wcs import celestial_wcs, observation_midpoint, pixel_to_sky
+from spherex_reduction.observation_index import record_from_header
+from spherex_reduction.persistence import DatabaseConnection, ObservationRow, insert_observation
 
 
 async def persist_archive_product(
     db: DatabaseConnection, manifest: IngestManifest, *, band_id: int
 ) -> int:
-    """Read FITS metadata and store it with the downloader's provenance."""
-    observation = read_observation(manifest.local_path)
-    header = observation.science_header
-    midpoint = observation_midpoint(header)
-    height, width = observation.science.shape
-    center = pixel_to_sky(celestial_wcs(header), (width - 1) / 2, (height - 1) / 2)
+    """Read the IMAGE header and store it with the downloader's provenance."""
+    with fits.open(manifest.local_path, memmap=True, lazy_load_hdus=True) as hdus:
+        header = hdus["IMAGE"].header.copy()
+    # The destination can have a different name from the archive product.
+    record = record_from_header(manifest.archive_id, header)
     return await insert_observation(
         db,
-        ObservationRecord(
-            archive_id=manifest.archive_id,
+        ObservationRow(
+            **record.observation_row(),
             band_id=band_id,
-            observation_time=midpoint.utc.to_datetime(timezone=UTC),
-            ra_center_deg=float(center.ra.deg),
-            dec_center_deg=float(center.dec.deg),
             data_product="spectral_image",
             fits_uri=str(manifest.local_path),
             data_release=manifest.data_release,
             sha256=manifest.sha256,
             retrieved_at=datetime.fromisoformat(manifest.retrieved_at),
-            native_time=header["DATE-AVG"],
-            native_time_scale=midpoint.scale,
         ),
     )

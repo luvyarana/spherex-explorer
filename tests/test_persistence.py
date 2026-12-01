@@ -6,7 +6,7 @@ import pytest
 
 from spherex_reduction.persistence import (
     ComparisonInput,
-    ObservationRecord,
+    ObservationRow,
     insert_comparison,
     insert_observation,
 )
@@ -17,7 +17,7 @@ def test_observation_insert_binds_provenance_and_returns_database_id():
     db.fetchval.return_value = 42
     midpoint = datetime(2025, 8, 1, tzinfo=UTC)
     retrieval = datetime(2026, 12, 1, tzinfo=UTC)
-    record = ObservationRecord(
+    record = ObservationRow(
         "irsa-product",
         3,
         midpoint,
