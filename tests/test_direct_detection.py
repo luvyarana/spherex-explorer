@@ -1,0 +1,23 @@
+from dataclasses import replace
+
+import numpy as np
+
+from spherex_reduction.direct_detection import detect_sources
+from spherex_reduction.fits_reader import read_observation
+from spherex_reduction.preprocessing import preprocess_image
+
+
+def test_direct_detection_groups_positive_pixels_and_excludes_masked_peaks(science_frame):
+    frame = science_frame(bad_pixels=((16, 18),))
+    original = read_observation(frame.path)
+    science = np.full_like(original.science, 5)
+    science[16, 16:19] = [9, 8, 200]
+    science[17, 15] = 8
+    science[8, 8] = 0
+    science[23, 24] = 8
+    processed = preprocess_image(replace(original, science=science))
+
+    first, second = detect_sources(processed, threshold=5)
+    assert (first.peak_x, first.peak_y, first.peak_snr, first.pixel_count) == (16, 16, 8, 3)
+    assert (second.peak_x, second.peak_y, second.pixel_count) == (24, 23, 1)
+    assert detect_sources(processed, threshold=5, min_pixels=2) == (first,)
