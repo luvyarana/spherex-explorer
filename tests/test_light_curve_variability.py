@@ -38,3 +38,38 @@ def test_variability_refuses_to_count_multiple_planes_as_independent_epochs():
 
     with pytest.raises(ValueError, match="Repeated observation"):
         assess_light_curve(curve)
+
+
+def test_ophelia_pair_has_too_few_usable_epochs_for_variability():
+    import os
+    from pathlib import Path
+
+    from astropy.coordinates import SkyCoord
+
+    from spherex_reduction.light_curves import measure_light_curve_point
+
+    directory = os.environ.get("SPHEREX_OPHELIA_DR1_DIR")
+    if not directory:
+        pytest.skip("set SPHEREX_OPHELIA_DR1_DIR to the full-frame Ophelia pair")
+
+    points = [
+        measure_light_curve_point(
+            Path(directory) / filename,
+            SkyCoord(ra, dec, unit="deg"),
+            passband_key="diagnostic-only",
+            radius=2.5,
+            annulus=(5, 9),
+        )
+        for filename, ra, dec in (
+            ("level2_2025W31_1A_0538_4D2_spx_l2b-v27-2026-222.fits", 37.702383, 12.115169),
+            ("level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits", 38.222978, 12.247950),
+        )
+    ]
+    assert [point.status for point in points] == [
+        LightCurveStatus.MASKED,
+        LightCurveStatus.MEASURED,
+    ]
+    # The diagnostic key exercises the sample-size gate without asserting compatibility.
+    assert assess_light_curve(assemble_light_curve(points), min_epochs=2) == {
+        "diagnostic-only": None
+    }
