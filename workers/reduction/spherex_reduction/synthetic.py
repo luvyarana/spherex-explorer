@@ -4,41 +4,45 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.time import Time
 
 from spherex_reduction.fits_reader import read_observation
-from spherex_reduction.wcs import celestial_wcs, observation_midpoint, sky_to_pixel
+from spherex_reduction.wcs import celestial_wcs, observation_midpoint, pixel_to_sky, sky_to_pixel
 
 
 @dataclass(frozen=True)
 class InjectedEpoch:
-    """Science copy and injection truth. Flux is the sum of added pixel values."""
+    """Science copy and injection truth in native image units and microjanskys."""
 
     science: np.ndarray
     midpoint: Time
     sky: SkyCoord
     x: float
     y: float
-    flux: float
+    signal_sum: float
+    signal_unit: u.UnitBase
+    flux_ujy: float
 
 
 def inject_epoch(
-    path: str | Path, sky: SkyCoord, flux: float, *, sigma_pix: float = 1.2
+    path: str | Path, sky: SkyCoord, signal_sum: float, *, sigma_pix: float = 1.2
 ) -> InjectedEpoch:
     """Add a positive, normalized Gaussian at a scalar ICRS position.
 
-    Flux uses summed native science pixel values. The synthetic profile adds
+    Signal uses summed native science pixel values. The synthetic profile adds
     no noise. Require its full stamp to fit on finite science pixels.
     """
     if not sky.isscalar:
         raise ValueError("Injection requires one sky position.")
-    if not np.isfinite(flux) or flux <= 0 or not np.isfinite(sigma_pix) or sigma_pix <= 0:
-        raise ValueError("Flux and Gaussian width must be finite and positive.")
+    if not all(np.isfinite(value) and value > 0 for value in (signal_sum, sigma_pix)):
+        raise ValueError("Signal and Gaussian width must be finite and positive.")
 
     observation = read_observation(path)
     sky = sky.icrs
-    x, y = map(float, sky_to_pixel(celestial_wcs(observation.science_header), sky))
+    wcs = celestial_wcs(observation.science_header)
+    x, y = map(float, sky_to_pixel(wcs, sky))
     if not np.isfinite([x, y]).all():
         raise ValueError("Injection position does not project onto the image.")
     center_x, center_y = round(x), round(y)
@@ -59,5 +63,14 @@ def inject_epoch(
     stamp = science[np.ix_(ys, xs)]
     if not np.isfinite(stamp).all():
         raise ValueError("Injection stamp contains nonfinite science pixels.")
-    science[np.ix_(ys, xs)] = stamp + flux * (profile / profile.sum())
-    return InjectedEpoch(science, observation_midpoint(observation.science_header), sky, x, y, flux)
+    science[np.ix_(ys, xs)] = stamp + signal_sum * (profile / profile.sum())
+    unit = u.Unit(observation.science_header["BUNIT"])
+    center = pixel_to_sky(wcs, x, y)
+    neighbors = pixel_to_sky(wcs, [x + 0.5, x - 0.5, x, x], [y, y, y + 0.5, y - 0.5])
+    east, north = center.spherical_offsets_to(neighbors)
+    offsets = np.vstack([east.rad, north.rad])
+    jacobian = np.column_stack([offsets[:, 0] - offsets[:, 1], offsets[:, 2] - offsets[:, 3]])
+    solid_angle = abs(np.linalg.det(jacobian)) * u.sr
+    flux_ujy = (signal_sum * unit * solid_angle).to_value(u.uJy)
+    midpoint = observation_midpoint(observation.science_header)
+    return InjectedEpoch(science, midpoint, sky, x, y, signal_sum, unit, flux_ujy)

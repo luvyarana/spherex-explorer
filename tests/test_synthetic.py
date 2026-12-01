@@ -30,6 +30,7 @@ def test_two_epoch_injection_recovers_flux_and_sky_motion(tmp_path, second_point
         header = epoch_wcs.to_header()
         header["DATE-AVG"] = f"2025-08-0{index + 1}T00:00:00"
         header["TIMESYS"] = "UTC"
+        header["BUNIT"] = "MJy/sr"
         fits.HDUList(
             [fits.PrimaryHDU(), fits.ImageHDU(background, header=header, name="IMAGE")]
         ).writeto(path)
@@ -40,6 +41,12 @@ def test_two_epoch_injection_recovers_flux_and_sky_motion(tmp_path, second_point
         np.testing.assert_array_equal(fits.getdata(path, "IMAGE"), background)
         signal = actual.science - background
         assert (signal >= 0).all()
+        assert actual.signal_sum == flux
+        assert actual.signal_unit == u.MJy / u.sr
+        pixel_area = (6 * u.arcsec).to_value(u.rad) ** 2 * u.sr
+        assert actual.flux_ujy == pytest.approx(
+            (flux * actual.signal_unit * pixel_area).to_value(u.uJy), rel=1e-6
+        )
         assert signal.sum() == pytest.approx(flux, rel=1e-12)
         measured_x = (x * signal).sum() / signal.sum()
         measured_y = (y * signal).sum() / signal.sum()
@@ -70,6 +77,7 @@ def write_epoch(path, wcs, image, midpoint="2025-08-01T00:00:00"):
     header = wcs.to_header()
     header["DATE-AVG"] = midpoint
     header["TIMESYS"] = "UTC"
+    header["BUNIT"] = "MJy/sr"
     fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(image, header=header, name="IMAGE")]).writeto(
         path
     )
