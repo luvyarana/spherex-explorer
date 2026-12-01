@@ -81,3 +81,17 @@ def test_retry_budget(monkeypatch, tmp_path, status, calls):
         )
     assert download.call_count == calls
     assert sleep.call_count == calls - 1
+
+
+def test_redirect_is_refused():
+    from urllib.error import HTTPError
+    from urllib.request import Request
+
+    from spherex_reduction.archive import _NoRedirect
+
+    original = "https://irsa.ipac.caltech.edu/data/file.fits"
+    with pytest.raises(HTTPError, match="Archive redirect refused") as error:
+        _NoRedirect().redirect_request(
+            Request(original), None, 302, "Found", {}, "https://other.example/file.fits"
+        )
+    assert error.value.url == original
