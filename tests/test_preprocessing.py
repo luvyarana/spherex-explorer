@@ -7,6 +7,9 @@ from astropy.io import fits
 from spherex_reduction.fits_reader import FitsObservation
 from spherex_reduction.preprocessing import preprocess_image
 
+# Proposed absolute tolerance for the noiseless Task 10 fixture, in MJy/sr.
+BACKGROUND_TOLERANCE_MJY_SR = 1e-12
+
 
 @pytest.fixture
 def observation():
@@ -33,7 +36,7 @@ def observation():
 def test_recovers_known_background_with_quality_and_source_masks(observation):
     original = observation.science.copy()
     result = preprocess_image(observation)
-    assert result.background == pytest.approx(5, abs=1e-12)
+    assert result.background == pytest.approx(5, abs=BACKGROUND_TOLERANCE_MJY_SR, rel=0)
     assert result.background_pixel_count == 8
     assert result.science[0, 3] == 95
     assert np.isnan(result.science[1, 3])

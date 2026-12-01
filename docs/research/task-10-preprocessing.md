@@ -8,9 +8,11 @@ zero weight. The input science array is preserved.
 
 ## Verification
 
-The synthetic fixture recovers an injected background of 5 MJy/sr to within
-(10^{-12}) MJy/sr. The fixture includes a flagged
-artifact, a source, a nonfinite science value and a pixel with zero variance.
+The synthetic fixture must recover a known background of 5 MJy/sr within
+a proposed absolute tolerance of **1e-12 MJy/sr**. The test uses zero relative
+tolerance. This threshold applies to the noiseless fixture. The fixture
+includes a flagged artifact, a source, a nonfinite science value and a pixel
+with zero variance.
 
 | DR1 D2 exposure | Sky level (MJy/sr) | Pixels used for sky | Valid science pixels |
 | --- | ---: | ---: | ---: |
