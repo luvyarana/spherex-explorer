@@ -14,6 +14,7 @@ from astropy.time import Time
 
 from spherex_reduction.association import RateWindow, associate
 from spherex_reduction.epoch_detections import EpochDetection
+from spherex_reduction.track_quality import MemberDiagnostic, TrackQualityFlag, assess_track
 
 T0 = Time("2025-08-03T00:00:00", scale="utc")
 SIGMA = 0.5  # arcsec
@@ -92,6 +93,9 @@ def test_a_competing_neighbour_is_kept_as_an_alternative():
     assert best.keys == keys(track)  # the better match wins
     assert best.ambiguous
     assert best.alternatives == {"level2_t21_e2": (neighbour.key,)}
+    review = assess_track(best)
+    assert review.flags == (TrackQualityFlag.COMPETING_DETECTIONS,)
+    assert review.alternatives == ((true_epoch2.archive_id, (neighbour.key,)),)
 
 
 def test_a_missing_epoch_is_recorded_not_filled():
@@ -100,6 +104,10 @@ def test_a_missing_epoch_is_recorded_not_filled():
     best = result.tracks[0]
     assert len(best.members) == 3
     assert best.missing_epochs == ("level2_t21_e2",)
+    review = assess_track(best)
+    assert TrackQualityFlag.MISSING_EPOCHS in review.flags
+    assert review.missing_epochs == ("level2_t21_e2",)
+    assert best.keys == keys([d for d in track if d.archive_id != "level2_t21_e2"])
 
 
 @pytest.mark.parametrize("rate", [1000.0, 1.0])
@@ -188,6 +196,66 @@ def test_motion_rejects_arcs_outside_validated_span():
     track = associate(mover(CENTRE, 7, 90, [0, 2, 5])).tracks[0]
     with pytest.raises(ValueError, match="outside the validated"):
         estimate_motion(track, max_span_hours=4)
+
+
+def test_track_review_preserves_alternatives_and_missing_epochs():
+    from dataclasses import replace
+
+    [track] = associate(mover(CENTRE, 7, 90, [0, 2])).tracks
+    candidate = replace(
+        track, missing_epochs=("missing",), alternatives={"later": ("alternative-key",)}
+    )
+
+    review = assess_track(candidate)
+
+    assert review.flags == (
+        TrackQualityFlag.PROVISIONAL,
+        TrackQualityFlag.MISSING_EPOCHS,
+        TrackQualityFlag.COMPETING_DETECTIONS,
+    )
+    assert review.missing_epochs == ("missing",)
+    assert review.alternatives == (("later", ("alternative-key",)),)
+    assert candidate.keys == track.keys
+
+
+def test_track_review_flags_out_of_window_motion_and_poor_fit():
+    from dataclasses import replace
+
+    [track] = associate(mover(CENTRE, 7, 90, [0, 2, 5])).tracks
+    candidate = replace(track, chi2=12)
+    window = RateWindow(max_arcsec_per_hour=6)
+
+    assert assess_track(candidate, rate_window=window, max_reduced_chi2=4).flags == (
+        TrackQualityFlag.OUTSIDE_RATE_WINDOW,
+        TrackQualityFlag.POOR_FIT,
+    )
+    assert assess_track(track, max_reduced_chi2=4).flags == ()
+    with pytest.raises(ValueError, match="finite and positive"):
+        assess_track(track, max_reduced_chi2=float("nan"))
+
+
+def test_track_review_identifies_member_outliers_without_removing_links():
+    from dataclasses import replace
+
+    [track] = associate(mover(CENTRE, 7, 90, [0, 2, 5])).tracks
+    first, middle, last = track.members
+    candidate = replace(track, members=(first, replace(middle, match_score=15), last))
+
+    review = assess_track(candidate, max_member_chi2=10)
+
+    assert review.flags == (TrackQualityFlag.MEMBER_OUTLIERS,)
+    assert review.member_outliers == (
+        MemberDiagnostic(middle.detection.key, middle.detection.archive_id, 15),
+    )
+    assert candidate.keys == track.keys
+
+
+def test_member_outlier_threshold_does_not_interpret_two_epoch_fit():
+    [track] = associate(mover(CENTRE, 7, 90, [0, 2])).tracks
+
+    review = assess_track(track, max_member_chi2=1e-20)
+    assert review.flags == (TrackQualityFlag.PROVISIONAL,)
+    assert review.member_outliers == ()
 
 
 def test_stellar_rate_requires_an_explicit_lower_association_gate():
