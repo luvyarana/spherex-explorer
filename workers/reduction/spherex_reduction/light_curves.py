@@ -89,11 +89,7 @@ def measure_light_curve_point(
         else aperture.independent_pixel_uncertainty_ujy
     )
     comparison = None
-    if (
-        data_release
-        and aperture.wavelength_um is not None
-        and aperture.bandwidth_um is not None
-    ):
+    if data_release and aperture.wavelength_um is not None and aperture.bandwidth_um is not None:
         detector, calibration = exposure_identity(path)
         if "unknown" not in calibration.split("/"):
             comparison = SpectralMeasurement(
