@@ -19,15 +19,23 @@ failed input insert must roll back the job as well.
 
 ## Run the application integration test
 
-Apply `schema.sql` followed by `schema_v2_additions.sql` to a disposable
+Apply `schema.sql` followed by the v2, v2.1, and v2.2 migrations to a disposable
 PostgreSQL database. In the project's Python environment with `asyncpg`
 installed, set `SPHEREX_TEST_DATABASE_URL` to that database's PostgreSQL
 connection URL and run:
 
 ```sh
-python -m pytest -q tests/test_persistence_integration.py
+python -m pytest -q tests/test_persistence_integration.py tests/test_ingest_integration.py
 ```
 
 The test creates two observations and an ordered comparison. It then checks
 that a comparison with a missing observation leaves no job behind. Test rows
 are rolled back at the end.
+
+
+## Ingest footprints
+
+Ingest reads the IMAGE header once, builds the spherical footprint from its
+WCS, and stores it alongside the observation in one transaction. A failed
+footprint insert rolls back the observation. The integration test covers
+successful storage and an injected footprint-write failure.
