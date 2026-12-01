@@ -178,3 +178,31 @@ def test_usable_fraction_accounts_for_flags_and_variance(tmp_path, injection_fra
     rejected_signal = result.science[16, 16:18].sum()
     assert 0 < result.usable_fraction < 1
     assert result.usable_fraction == pytest.approx(1 - rejected_signal / 80)
+
+
+def test_real_fits_injection():
+    import os
+
+    from spherex_reduction.fits_reader import read_observation
+    from spherex_reduction.wcs import celestial_wcs, observation_midpoint
+
+    path = os.environ.get("SPHEREX_SAMPLE_FITS")
+    if not path:
+        pytest.skip("set SPHEREX_SAMPLE_FITS to a SPHEREx Level 2 file")
+    original = read_observation(path)
+    wcs = celestial_wcs(original.science_header)
+    height, width = original.science.shape
+    for y in range(height // 4, 3 * height // 4, 15):
+        x = width // 2
+        if np.isfinite(original.science[y - 6 : y + 7, x - 6 : x + 7]).all():
+            break
+    else:
+        pytest.fail("No finite injection stamp found in the sample image.")
+    result = inject_epoch(path, pixel_to_sky(wcs, x, y), 50)
+    delta = result.science[y - 6 : y + 7, x - 6 : x + 7]
+    delta = delta - original.science[y - 6 : y + 7, x - 6 : x + 7]
+    assert delta.sum() == pytest.approx(50)
+    assert result.midpoint == observation_midpoint(original.science_header)
+    assert np.hypot(result.x - x, result.y - y) < ROUND_TRIP_TOLERANCE_PIX
+    assert result.flux_ujy > 0
+    assert 0 <= result.usable_fraction <= 1 + 1e-12
