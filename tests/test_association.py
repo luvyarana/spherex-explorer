@@ -164,3 +164,27 @@ def test_noisy_positions_give_a_sensible_chi_square():
 def test_result_is_deterministic():
     scene = mover(CENTRE, 20.0, 60.0, HOURS) + stars(CENTRE, HOURS)
     assert associate(scene) == associate(list(reversed(scene)))
+
+
+@pytest.mark.parametrize("hours", [[0.0, 2.0], [0.0, 2.0, 5.0]])
+def test_motion_estimate_reports_rate_covariance_and_residuals(hours):
+    from spherex_reduction.motion import estimate_motion
+
+    detections = mover(SkyCoord(359.999, 30, unit="deg"), 7, 90, hours)
+    track = associate(detections).tracks[0]
+    estimate = estimate_motion(track, max_span_hours=6)
+
+    assert estimate.east_arcsec_per_hour == pytest.approx(7, abs=1e-5)
+    assert estimate.north_arcsec_per_hour == pytest.approx(0, abs=1e-5)
+    expected = SIGMA**2 / np.sum((hours - np.mean(hours)) ** 2)
+    np.testing.assert_allclose(estimate.rate_covariance, np.eye(2) * expected)
+    np.testing.assert_allclose(estimate.residuals_arcsec, 0, atol=1e-5)
+    assert estimate.provisional == (len(hours) == 2)
+
+
+def test_motion_rejects_arcs_outside_validated_span():
+    from spherex_reduction.motion import estimate_motion
+
+    track = associate(mover(CENTRE, 7, 90, [0, 2, 5])).tracks[0]
+    with pytest.raises(ValueError, match="outside the validated"):
+        estimate_motion(track, max_span_hours=4)
