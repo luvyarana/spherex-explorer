@@ -40,7 +40,12 @@ def assess_constant_flux(
     weights /= weights.sum()
     mean = float(weights @ flux)
     with np.errstate(over="ignore", invalid="ignore"):
-        statistic = float(np.sum(((flux - mean) / sigma) ** 2))
+        differences = flux - mean
+        residuals = differences / sigma
+        # Subtraction can overflow even when the standardized residual fits.
+        overflow = ~np.isfinite(differences)
+        residuals[overflow] = flux[overflow] / sigma[overflow] - mean / sigma[overflow]
+        statistic = float(np.sum(residuals**2))
     if not np.isfinite(statistic):
         return None
     dof = flux.size - 1

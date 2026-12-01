@@ -57,3 +57,10 @@ def test_extreme_finite_constant_flux_does_not_overflow_the_mean():
 
 def test_unrepresentable_chi_square_is_unavailable():
     assert assess_constant_flux([0, 1, 0], [1e-200] * 3) is None
+
+
+def test_large_opposite_signed_fluxes_have_finite_standardized_residuals():
+    result = assess_constant_flux([1.7e308, 1.7e308, -1.7e308], [1.7e308] * 3)
+    expected = 8 / 3
+    assert result is not None
+    assert result.chi_squared == pytest.approx(expected)
