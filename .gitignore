@@ -232,7 +232,16 @@ __marimo__/
 *.fits.fz
 *.fz
 !tests/fixtures/**/*.fits
-/data/
+/data/*
+!/data/raw/
+!/data/processed/
+!/data/samples/
+/data/raw/*
+/data/processed/*
+/data/samples/*
+!/data/raw/.gitkeep
+!/data/processed/.gitkeep
+!/data/samples/.gitkeep
 
 # Node and frontend build output
 node_modules/
@@ -242,6 +251,9 @@ apps/web/dist/
 # Environment files (a committed .env.example is allowed)
 .env.*
 !.env.example
+*.pem
+*.key
+coverage/
 
 # Operating system and editors
 .DS_Store

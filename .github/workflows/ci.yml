@@ -107,6 +107,11 @@ jobs:
       - name: Check the ER diagram and schema agree
         run: python3 check_consistency.py --static
 
+      # The same check against the real catalog of the database built above
+      # (still v1 here), so the diagram is compared with what PostgreSQL holds.
+      - name: Check the ER diagram and the live database agree
+        run: python3 check_consistency.py
+
       # Proposed v2 additions (pull request for review). The upgrade runs on
       # the database the v1 tests just filled, so it is tested on real rows.
       - name: Upgrade to v2 and run the v2 tests

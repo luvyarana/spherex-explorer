@@ -2,6 +2,8 @@
 
 ### Academic Project (AP)
 
+**Current status:** The repository includes a React/Vite scaffold, locked Python dependencies, the nine-entity SQL schema, and automated checks. The API has a minimal health stub. Scientific processing, ORM models, and migrations are planned.
+
 An astronomical image-analysis system designed to identify and track potential moving celestial objects across multiple observations.
 
 ---
@@ -57,65 +59,79 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 ---
 
-## Technology Stack and Implementation Priority
+## Technology Stack
 
-The stack is divided by implementation priority so the first version can focus on a working scientific pipeline and web interface. Supporting tools will be added only when the workflow or application requirements call for them.
+> **Status:** Finalised for Version 1. The tables describe the intended stack and its implementation status.
+>
+> **Machine learning is excluded from Version 1.** No ML frameworks, model directories, or training pipelines will be introduced in the current scope.
+>
+> **TypeScript is not used in this project.** The frontend is written in JavaScript (ES6+).
 
-### 1. Core — Scientific Processing
+### Scientific Processing
 
-| Technology | Purpose |
-| --- | --- |
-| Python | Main language for scientific processing and algorithm development |
-| Astropy | Reading FITS files and handling astronomical metadata and World Coordinate System (WCS) coordinates |
-| NumPy | Numerical operations on image arrays |
-| SciPy | Scientific computations and image-processing utilities |
-| FITS | Astronomical image data and associated metadata format |
+| Technology | Version | Purpose | Status |
+| --- | --- | --- | --- |
+| Python | 3.12 | Primary language for scientific processing and backend development | Pinned in `.python-version` |
+| Astropy | — | FITS file reading, astronomical metadata, WCS coordinate handling | Locked dependency |
+| NumPy | — | Multidimensional numerical array operations on image data | Locked dependency |
+| SciPy | — | Numerical and statistical operations | Locked dependency |
+| Photutils | — | Astronomical source detection and aperture photometry | Locked dependency |
+| OpenCV | — | Image processing and object grouping | Planned |
+| Matplotlib | — | Scientific visualisation and figure generation | Planned |
+| Reproject | — | WCS-based image alignment across observation epochs *(conditional — applied only when scientifically appropriate)* | Locked dependency |
 
-This layer establishes the foundation: loading observations, inspecting metadata, working with image arrays, and implementing the initial detection and tracking algorithms.
+### Backend
 
-### 2. Core — Web Application
+| Technology | Purpose | Status |
+| --- | --- | --- |
+| FastAPI | REST API framework — exposes endpoints between frontend and processing pipeline | Health endpoint stub |
+| Pydantic | Request and response schema validation | Planned |
+| Uvicorn | ASGI server for FastAPI | Planned |
 
-| Technology | Purpose |
-| --- | --- |
-| Next.js | Web application framework |
-| React | Building reusable user-interface components |
-| TypeScript | Type-safe frontend development |
-| Tailwind CSS | Styling and responsive layouts |
-| PostgreSQL | Persistent storage for observation metadata, processing jobs, detections, and candidate tracks. |
-| FastAPI | Exposing REST API endpoints between the web interface and Python processing pipeline |
+### Frontend
 
-This layer connects the scientific pipeline to a web interface and provides a way to submit processing requests and view results.
+| Technology | Purpose | Status |
+| --- | --- | --- |
+| React.js | Component-based user interface framework | Scaffolded |
+| JavaScript (ES6+) | Frontend application language *(TypeScript is not used)* | In use |
+| Vite | Development server and production bundler | Configured |
+| CSS3 | Styling and responsive layouts | In use |
+| Fetch API | HTTP communication with the FastAPI backend | Planned |
+| Aladin Lite | Interactive sky visualisation *(future evaluation — not part of V1 scope)* | Future |
 
-### 3. As Needed — Scientific Analysis and Visualization
+### Database
 
-| Technology | Purpose |
-| --- | --- |
-| Reproject | Aligning astronomical images onto a common coordinate grid when required |
-| Photutils | Source detection and photometry using established astronomy tools |
-| Plotly | Interactive plots and scientific data visualization |
-| Canvas | Displaying astronomical images and supporting image interaction in the browser |
-| PyVO / Astroquery | Discovering and retrieving data from supported astronomical archives |
+| Technology | Purpose | Status |
+| --- | --- | --- |
+| PostgreSQL | Persistent storage for observations, detections, candidates, and processing jobs | SQL schema and CI tests |
+| SQLAlchemy | Python ORM and query layer | Planned |
+| Alembic | Database schema migration management | Planned |
 
-These tools will be introduced as the data and workflow require them. PyVO and Astroquery may be alternatives or complementary tools; the final choice will depend on the selected archive interface and the queries needed. Both do not need to be adopted before archive access is tested.
+### Archive Access *(as needed)*
 
-### 4. Later — When Requirements Justify Them
+| Technology | Purpose | Status |
+| --- | --- | --- |
+| PyVO / Astroquery | Discovering and retrieving data from IRSA and other astronomical archives | Future — decision deferred until archive interface is tested |
 
-| Technology | Purpose |
-| --- | --- |
-| WebGL | Specialized high-performance rendering for large images or complex interactive visualizations, if browser Canvas rendering is insufficient |
+### Testing
 
-WebGL are not required for the initial version. They can be introduced if actual persistence, query, or rendering requirements justify the added complexity.
+| Technology | Scope | Status |
+| --- | --- | --- |
+| Pytest | Scientific package and dependency smoke tests | Configured |
+| HTTPX | Async HTTP client for FastAPI endpoint testing | Planned |
+| Vitest | Frontend unit tests | Planned |
+| React Testing Library | React component testing | Planned |
 
 ### Version Control
 
 | Technology | Purpose |
 | --- | --- |
-| Git | Tracking source-code changes |
-| GitHub | Hosting the repository and supporting collaboration |
+| Git | Source-code change tracking |
+| GitHub | Repository hosting and team collaboration |
 
-### Why This Technology Stack?
+### Why This Stack?
 
-The project combines a web interface with astronomy-focused scientific processing. Python, Astropy, NumPy, and SciPy form the initial scientific foundation; Next.js, React, TypeScript, and FastAPI connect that processing to a web application. Reproject, Photutils, and Plotly can be added when the workflow needs image alignment, established source-detection methods, or interactive scientific plots. WebGL are later options only if persistent storage or specialized rendering becomes necessary. Archive access will be tested before deciding whether to use PyVO, Astroquery, or both.
+Python 3.12 with Astropy, NumPy, SciPy, Photutils, and OpenCV provides a production-grade classical scientific processing foundation. FastAPI offers a modern, high-performance Python API layer. React.js with Vite gives a responsive, component-driven web interface without the overhead of TypeScript or a heavier framework. PostgreSQL with SQLAlchemy and Alembic provides structured, queryable storage for scientific results. Reproject is included conditionally; it will only be applied when image reprojection is scientifically validated for the selected observations.
 
 ---
 
@@ -144,11 +160,73 @@ These are intended outputs, not claims of validated detection performance. Actua
 
 ---
 
+## Project Structure
+
+```text
+spherex-explorer/
+├── apps/web/                         React and Vite frontend scaffold
+├── services/api/                     API service and minimal health stub
+├── workers/reduction/                Python scientific processing package
+├── packages/contracts/               Shared contracts placeholder
+├── infra/                            Infrastructure placeholder
+├── docs/
+│   ├── architecture/                 Project layout and component responsibilities
+│   └── database/                     V1 SQL schema, ER design, and schema tests
+├── tests/                            Python smoke tests
+│   └── fixtures/                     Reserved for tiny synthetic FITS fixtures
+├── data/                             Ignored local data, with directory markers
+├── scripts/                          Development utilities placeholder
+├── .github/workflows/ci.yml          Python, frontend, and database checks
+├── .python-version                   Python version used by the project
+├── pyproject.toml                     Python project and tool configuration
+└── uv.lock                           Locked Python dependencies
+```
+
+See the [architecture guide](docs/architecture/project-structure.md) and the
+[database schema documentation](docs/database/README.md).
+
+## Development Checks
+
+Run the Python checks from the repository root with Python 3.12 and uv available:
+
+```bash
+uv sync --locked
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest
+```
+
+For the frontend, use the Node version in `apps/web/.nvmrc`:
+
+```bash
+cd apps/web
+npm ci
+npm run lint
+npm run format:check
+npm run build
+```
+
+Database schema validation runs against PostgreSQL in CI. Follow the
+[database instructions](docs/database/README.md) to run it locally.
+
+---
+
+## Development Team
+
+| Developer | Role |
+| --- | --- |
+| Sainy | Co-developer |
+| Luvya | Co-developer |
+
+**Repository:** [github.com/luvyarana/spherex-explorer](https://github.com/luvyarana/spherex-explorer)
+
+---
+
 ## Academic Project Note
 
-This project investigates an algorithmic approach to detecting and tracking potential moving objects in astronomical image data. The technology stack and workflow described here represent the current plan and should be refined to reflect the final implementation and experimental findings.
+This project investigates an algorithmic approach to detecting and tracking potential moving objects in astronomical image data. The technology stack and workflow described here represent the current plan and will be refined as the implementation and experimental findings progress.
 
-- **Status:** In development
+- **Status:** In development — project structure established
 - **Project type:** Academic Project (AP)
-- **Scientific processing:** Python
-- **Web application:** Next.js / React / TypeScript
+- **Scientific processing:** Python 3.12 (classical algorithms only; no machine learning in V1)
+- **Web application:** React.js / JavaScript / FastAPI
