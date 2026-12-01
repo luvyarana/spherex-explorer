@@ -16,3 +16,18 @@ Each link names an existing observation and its plane. Use `primary` for
 the audited single-science-plane FITS products. For a comparison, input
 order starts at 1 for the reference and continues with the targets. A
 failed input insert must roll back the job as well.
+
+## Run the application integration test
+
+Apply `schema.sql` followed by `schema_v2_additions.sql` to a disposable
+PostgreSQL database. In the project's Python environment with `asyncpg`
+installed, set `SPHEREX_TEST_DATABASE_URL` to that database's PostgreSQL
+connection URL and run:
+
+```sh
+python -m pytest -q tests/test_persistence_integration.py
+```
+
+The test creates two observations and an ordered comparison. It then checks
+that a comparison with a missing observation leaves no job behind. Test rows
+are rolled back at the end.
