@@ -71,3 +71,25 @@ near the detection threshold. Keep it as a review flag. These recovery rates
 apply to clean cutouts and this Gaussian profile. Masked or crowded locations,
 different source profiles, and the false-positive rate across a full frame
 remain unmeasured.
+
+## Negative-image control
+
+Negated the background-subtracted science plane in each full DR1 exposure,
+retaining its original mask and variance. Ran the same detector with a
+minimum group size of one. Each cell gives the total number of negative
+groups followed by the number flagged as possible spikes.
+
+| Exposure | SNR ≥ 5 | SNR ≥ 8 |
+| --- | ---: | ---: |
+| 2025W19_2B_0346_1D2 | 238 / 173 | 54 / 38 |
+| 2025W20_2D_0065_1D2 | 210 / 166 | 58 / 49 |
+| 2025W31_1A_0538_4D2 | 127 / 97 | 5 / 4 |
+| 2025W31_2A_0552_1D2 | 125 / 96 | 5 / 5 |
+| Total | 700 / 532 | 122 / 96 |
+
+The negative counts are 0.66% and 0.17% of the positive candidate counts
+at thresholds 5 and 8, respectively. The control measures the negative
+tail after preprocessing. Positive-only artifacts and asymmetric
+background errors can make contamination on the positive side differ
+from these ratios, so a labeled or controlled sample is still needed
+to estimate the positive false-discovery rate.
