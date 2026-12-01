@@ -36,6 +36,7 @@ class FitsObservation:
     primary_header: fits.Header
     science_header: fits.Header
     variance_header: fits.Header | None
+    flags_header: fits.Header | None
 
 
 def read_observation(path: str | Path) -> FitsObservation:
@@ -74,6 +75,7 @@ def _read(path: str | Path) -> FitsObservation:
             primary_header=hdus[0].header.copy(),
             science_header=image.header.copy(),
             variance_header=hdus["VARIANCE"].header.copy() if variance is not None else None,
+            flags_header=hdus["FLAGS"].header.copy() if flags is not None else None,
         )
 
 
