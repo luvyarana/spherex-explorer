@@ -62,6 +62,34 @@ rate window. At 24 and 84 hours, the 10-arcsec cases imply 0.417 and 0.119
 arcsec/hour and are below it. These are configuration exclusions, not
 measured failures of the motion fit.
 
+## Real-image detection injections
+
+To check the detector against real backgrounds, the companion script
+`scripts/validate_motion_image_injections.py` adds the same 1.2-pixel Gaussian
+profile to clean 13 × 13 cutouts from the August 3 Ophelia DR1 D2 image
+(`2025W31_2A_0552_1`) and runs the Task 18 detector at threshold 5. It uses the
+actual image variance, flags and celestial WCS. Each three-epoch trajectory
+uses eastward offsets at 0, half and all of the requested sky displacement;
+the same FITS image supplies all three synthetic epochs. Fifty clean
+trajectories were found per cell, with at least 90% of the profile on usable
+pixels and no pre-injection peak at or above SNR 5. The injection amplitude
+sets the strongest usable profile pixel to the requested SNR. A peak within 2
+pixels of the injected position counts as recovered.
+
+| Injected SNR | Recovered epochs / 150 per cell | All 3 epochs recovered / 50 per cell |
+| ---: | ---: | ---: |
+| 6 | 84.0–94.0% | 66–84% |
+| 10 | 100% | 100% |
+| 20 | 100% | 100% |
+
+These values summarize each cell across the tested baselines and displacements;
+the full 36-cell output is in
+`docs/research/data/task-a15-real-image-injections.csv`. This validates
+threshold-5 peak recovery in one real DR1 background. Because the same image
+is reused and no new noise is drawn, it is not an independent-epoch noise
+simulation; it also stops at peak detection and does not measure centroid
+error or run the detections through association and motion fitting.
+
 ### Stationary controls
 
 | Baseline | SNR 6 | SNR 10 | SNR 20 |
@@ -98,10 +126,13 @@ real-track check.
   correlations or source crowding.
 - The stationary-control scene has only four sources. Its candidate rate is a
   diagnostic, not a field false-discovery estimate.
+- The real-image injections use one image repeatedly, add no independent noise
+  and stop at direct peak detection. They do not validate real-image centroid
+  errors or complete end-to-end motion recovery.
 - Do not use these results to reject tracks or set a final operating limit.
-  Next validation should inject complete moving profiles into real images,
-  pass them through detection, centroiding, association and motion fitting,
-  and test stationary fields with realistic source density.
+  Next validation should fit and associate the real-image injected detections,
+  use independent epoch backgrounds, and test stationary fields with
+  realistic source density.
 
 ## Reproduction
 
@@ -114,3 +145,11 @@ PYTHONPATH=workers/reduction python scripts/validate_motion_sensitivity.py \
 
 The default run uses the seed and trial counts above. Smaller `--trials` and
 `--control-trials` values are available for a quick smoke run.
+
+Run the real-image detector injection check by supplying a local DR1 FITS
+product:
+
+```sh
+PYTHONPATH=workers/reduction python scripts/validate_motion_image_injections.py \
+  /path/to/level2_product.fits docs/research/data/task-a15-real-image-injections.csv
+```
