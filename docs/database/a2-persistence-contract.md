@@ -1,0 +1,18 @@
+# A2 persistence contract
+
+## Observation
+
+Store one row per archive product. Map the ingest manifest's source ID,
+release, SHA-256 and UTC retrieval time to `archive_id`, `data_release`,
+`sha256` and `retrieved_at`. Store the local file or object URI in
+`fits_uri`. Use the exposure midpoint from FITS `DATE-AVG` for
+`observation_time`, normalized to UTC, and preserve the original value
+and scale together. Supply the ICRS image center and an existing spectral band.
+
+## Comparison job
+
+Create a queued comparison job and all of its input links in one transaction.
+Each link names an existing observation and its plane. Use `primary` for
+the audited single-science-plane FITS products. For a comparison, input
+order starts at 1 for the reference and continues with the targets. A
+failed input insert must roll back the job as well.
