@@ -188,11 +188,16 @@ def query_postgres_catalog(host, port, user, dbname):
         t, c = r.split("|")
         fkcols.setdefault(t, set()).add(c)
 
+    # A column is UK only when a UNIQUE constraint covers that column alone, as in
+    # the static parser and the Mermaid diagram. Columns of a multi-column UNIQUE
+    # (such as uq_input_job_order) are not each unique on their own.
     ukcols = {}
     for r in run_q(
-        "SELECT tc.table_name, kcu.column_name FROM information_schema.table_constraints tc "
-        "JOIN information_schema.key_column_usage kcu USING (constraint_name, table_schema) "
-        "WHERE tc.constraint_type='UNIQUE' AND tc.table_schema='public'"
+        "SELECT cl.relname, a.attname FROM pg_constraint c "
+        "JOIN pg_class cl ON cl.oid=c.conrelid "
+        "JOIN pg_namespace n ON n.oid=cl.relnamespace "
+        "JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1] "
+        "WHERE c.contype='u' AND cardinality(c.conkey)=1 AND n.nspname='public'"
     ):
         if not r:
             continue
