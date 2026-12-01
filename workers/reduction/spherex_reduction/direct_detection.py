@@ -18,6 +18,11 @@ class DirectDetection:
     touches_unusable_pixel: bool = False
     touches_overflow: bool = False
 
+    @property
+    def possible_spike(self) -> bool:
+        """Flag a one-pixel group surrounded by usable pixels for review."""
+        return self.pixel_count == 1 and not (self.touches_edge or self.touches_unusable_pixel)
+
 
 def detect_sources(
     image: PreprocessedImage, *, threshold: float, min_pixels: int = 1

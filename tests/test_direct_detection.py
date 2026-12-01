@@ -60,3 +60,15 @@ def test_overflow_is_reported_separately_from_other_masked_neighbors(science_fra
     assert (overflow.peak_x, overflow.peak_y) == (10, 10)
     assert overflow.touches_overflow and overflow.touches_unusable_pixel
     assert other.touches_unusable_pixel and not other.touches_overflow
+
+
+def test_possible_spike_requires_a_single_pixel_with_usable_neighbors(science_frame):
+    original = read_observation(science_frame(bad_pixels=((20, 21),)).path)
+    science = np.full_like(original.science, 5)
+    science[0, 8] = 10
+    science[10, 10] = 10
+    science[15, 14:16] = 10
+    science[20, 20] = 10
+
+    candidates = detect_sources(preprocess_image(replace(original, science=science)), threshold=5)
+    assert [candidate.possible_spike for candidate in candidates] == [False, True, False, False]
