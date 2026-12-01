@@ -1,0 +1,50 @@
+import numpy as np
+import pytest
+from astropy import units as u
+from astropy.io import fits
+from astropy.wcs import WCS
+
+from spherex_reduction.synthetic import inject_epoch
+from spherex_reduction.wcs import ROUND_TRIP_TOLERANCE_PIX, pixel_to_sky
+
+
+def test_two_epoch_injection_recovers_flux_and_sky_motion(tmp_path):
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    wcs.wcs.crval = [120, 30]
+    wcs.wcs.crpix = [33, 33]
+    wcs.wcs.cdelt = [-6 / 3600, 6 / 3600]
+    wcs.wcs.radesys = "ICRS"
+    start = pixel_to_sky(wcs, 32.2, 31.7)
+    end = start.spherical_offsets_by(12 * u.arcsec, -6 * u.arcsec)
+    background = np.full((64, 64), 5.0)
+    y, x = np.indices(background.shape)
+    recovered = []
+    midpoints = []
+
+    for index, (position, flux) in enumerate(((start, 80.0), (end, 125.0))):
+        path = tmp_path / f"epoch-{index}.fits"
+        header = wcs.to_header()
+        header["DATE-AVG"] = f"2025-08-0{index + 1}T00:00:00"
+        header["TIMESYS"] = "UTC"
+        fits.HDUList(
+            [fits.PrimaryHDU(), fits.ImageHDU(background, header=header, name="IMAGE")]
+        ).writeto(path)
+
+        actual = inject_epoch(path, position, flux)
+        repeated = inject_epoch(path, position, flux)
+        np.testing.assert_array_equal(actual.science, repeated.science)
+        np.testing.assert_array_equal(fits.getdata(path, "IMAGE"), background)
+        signal = actual.science - background
+        assert (signal >= 0).all()
+        assert signal.sum() == pytest.approx(flux, rel=1e-12)
+        measured_x = (x * signal).sum() / signal.sum()
+        measured_y = (y * signal).sum() / signal.sum()
+        assert np.hypot(measured_x - actual.x, measured_y - actual.y) < ROUND_TRIP_TOLERANCE_PIX
+        recovered.append(pixel_to_sky(wcs, measured_x, measured_y))
+        midpoints.append(actual.midpoint)
+
+    assert (midpoints[1] - midpoints[0]).to_value(u.day) == pytest.approx(1)
+    east, north = recovered[0].spherical_offsets_to(recovered[1])
+    assert east.to_value(u.arcsec) == pytest.approx(12, abs=0.006)
+    assert north.to_value(u.arcsec) == pytest.approx(-6, abs=0.006)
