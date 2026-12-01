@@ -80,8 +80,8 @@ LANGUAGE sql STABLE AS $$
         SELECT p_x / n AS x, p_y / n AS y, p_z / n AS z,
                degrees(asin(least(1, greatest(-1, p_z / n)))) AS dec,
                p_radius_deg + coalesce((SELECT max(cap_radius_deg) FROM spatial_footprint), 0) AS reach
-          FROM (SELECT sqrt(p_x * p_x + p_y * p_y + p_z * p_z) AS n) norm
-         WHERE n > 0
+          FROM (SELECT nullif(sqrt(p_x * p_x + p_y * p_y + p_z * p_z), 0) AS n) norm
+         WHERE n IS NOT NULL  -- a zero vector names no direction: no candidates
     )
     SELECT f.observation_id
       FROM spatial_footprint f, q
