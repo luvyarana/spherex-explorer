@@ -58,6 +58,8 @@ def ra_dec(vectors) -> tuple[np.ndarray, np.ndarray]:
     """Unit vectors to (RA in [0, 360), Dec) in degrees."""
     v = np.asarray(vectors, dtype=float)
     ra = np.degrees(np.arctan2(v[..., 1], v[..., 0])) % 360.0
+    # A tiny negative angle rounds to exactly 360.0 under %; keep [0, 360).
+    ra = np.where(ra >= 360.0, 0.0, ra)
     dec = np.degrees(np.arcsin(np.clip(v[..., 2], -1.0, 1.0)))
     return ra, dec
 
@@ -338,6 +340,36 @@ class FootprintIndex:
                     if shared.area_deg2 > min_area_deg2:
                         found.append((self._keys[i], self._keys[j], shared))
         return sorted(found, key=lambda item: -item[2].area_deg2)
+
+
+def footprint_row(footprint: Footprint) -> dict:
+    """Values for the v2.2 ``spatial_footprint`` columns (decision 8).
+
+    The outline must come from ``footprint_from_wcs``: four sides with the
+    same number of vertices each, so ``samples_per_edge`` is recorded.
+    """
+    count = len(footprint.vertices)
+    if count % 4:
+        raise ValueError("a stored footprint needs the same number of vertices on each of 4 sides")
+    ra, dec = footprint.ra_dec
+    x, y, z = (float(c) for c in footprint.centre)
+    return {
+        "vertex_ra_deg": [float(v) for v in ra],
+        "vertex_dec_deg": [float(v) for v in dec],
+        "centre_x": x,
+        "centre_y": y,
+        "centre_z": z,
+        "cap_radius_deg": float(footprint.radius_deg),
+        "samples_per_edge": count // 4,
+    }
+
+
+def footprint_from_row(row) -> Footprint:
+    """Rebuild a footprint from a v2.2 ``spatial_footprint`` row (a mapping)."""
+    centre = np.array([row["centre_x"], row["centre_y"], row["centre_z"]], dtype=float)
+    return Footprint.from_vertices(
+        unit_vectors(row["vertex_ra_deg"], row["vertex_dec_deg"]), centre
+    )
 
 
 def sky_of(footprint: Footprint) -> SkyCoord:
