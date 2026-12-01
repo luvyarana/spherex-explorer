@@ -1,8 +1,15 @@
 import asyncio
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
-from spherex_reduction.persistence import ObservationRecord, insert_observation
+import pytest
+
+from spherex_reduction.persistence import (
+    ComparisonInput,
+    ObservationRecord,
+    insert_comparison,
+    insert_observation,
+)
 
 
 def test_observation_insert_binds_provenance_and_returns_database_id():
@@ -43,3 +50,26 @@ def test_observation_insert_binds_provenance_and_returns_database_id():
         "2025-08-01T00:00:00",
         "utc",
     ]
+
+
+def test_comparison_insert_preserves_reference_and_target_order():
+    db = MagicMock(fetchval=AsyncMock(return_value=9), executemany=AsyncMock())
+
+    result = asyncio.run(
+        insert_comparison(db, [ComparisonInput(3), ComparisonInput(4, "IMAGE[1]")], {"a": 1})
+    )
+    assert result == 9
+    assert db.fetchval.await_args.args[1] == '{"a": 1}'
+    assert db.executemany.await_args.args[1] == [(9, 3, "primary", 1), (9, 4, "IMAGE[1]", 2)]
+    db.transaction.return_value.__aexit__.assert_awaited_once_with(None, None, None)
+
+
+def test_failed_comparison_input_exits_transaction_with_error():
+    error = RuntimeError("missing referenced observation")
+    db = MagicMock(fetchval=AsyncMock(return_value=9), executemany=AsyncMock(side_effect=error))
+    with pytest.raises(RuntimeError, match="missing referenced observation"):
+        asyncio.run(insert_comparison(db, [ComparisonInput(3), ComparisonInput(4)], {}))
+    exception_type, exception, traceback = db.transaction.return_value.__aexit__.await_args.args
+    assert exception_type is RuntimeError
+    assert exception is error
+    assert traceback is not None

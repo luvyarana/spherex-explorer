@@ -3,6 +3,7 @@
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
+from json import dumps
 from typing import Protocol
 
 
@@ -57,3 +58,38 @@ async def insert_observation(db: DatabaseConnection, record: ObservationRecord) 
         record.native_time,
         record.native_time_scale,
     )
+
+
+@dataclass(frozen=True)
+class ComparisonInput:
+    observation_id: int
+    plane_selector: str = "primary"
+
+
+async def insert_comparison(
+    db: DatabaseConnection, inputs: list[ComparisonInput], parameters: dict[str, object]
+) -> int:
+    """Queue a comparison and atomically link its reference and targets in order."""
+    if len(inputs) < 2:
+        raise ValueError("A comparison requires a reference and at least one target.")
+    encoded_parameters = dumps(parameters, allow_nan=False)
+    async with db.transaction():
+        job_id = await db.fetchval(
+            """
+            INSERT INTO comparison_job (job_type, parameters)
+            VALUES ('comparison', $1::jsonb)
+            RETURNING job_id
+            """,
+            encoded_parameters,
+        )
+        await db.executemany(
+            """
+            INSERT INTO comparison_input (job_id, observation_id, plane_selector, input_order)
+            VALUES ($1, $2, $3, $4)
+            """,
+            [
+                (job_id, item.observation_id, item.plane_selector, order)
+                for order, item in enumerate(inputs, start=1)
+            ],
+        )
+    return job_id
