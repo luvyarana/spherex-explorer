@@ -8,8 +8,9 @@ Conventions (checked against SPHEREx Level 2 headers; see the task 5 findings):
 * ``x`` is the FITS axis 1 (columns) and ``y`` is FITS axis 2 (rows), so a NumPy
   array is indexed ``image[y, x]``.
 * Sky coordinates are ICRS, in degrees. RA is always returned in [0, 360).
-* Only the celestial WCS is used here. SPHEREx images also carry a spectral WCS
-  under the alternate key ``W`` (local wavelength); that is handled elsewhere.
+* Positions use the celestial WCS. SPHEREx images also carry a spectral WCS
+  under the alternate key ``W`` (local wavelength): ``spectral_wcs`` and
+  ``wavelength_at`` read it, shared by A17 photometry and A19 spectra.
 * SIP distortion terms in the header are kept, so positions include the optical
   distortion of the detector.
 * Times come from ``DATE-AVG`` (exposure midpoint) in the scale named by
@@ -91,3 +92,30 @@ def local_pixel_solid_angle(wcs: WCS, x: float, y: float) -> u.Quantity:
     offsets = np.vstack([east.rad, north.rad])
     jacobian = np.column_stack([offsets[:, 0] - offsets[:, 1], offsets[:, 2] - offsets[:, 3]])
     return abs(np.linalg.det(jacobian)) * u.sr
+
+
+def spectral_wcs(hdus: fits.HDUList, header: fits.Header) -> WCS | None:
+    """The wavelength lookup WCS of an image, or None without ``WCS-WAVE``."""
+    if "WCS-WAVE" not in hdus:
+        return None
+    header = header.copy()
+    # SIP belongs to the celestial transform, not to the spectral lookup (as A17)
+    for key in ("A_ORDER", "B_ORDER", "AP_ORDER", "BP_ORDER"):
+        header.remove(key, ignore_missing=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FITSFixedWarning)
+        return WCS(header, hdus, key="W")
+
+
+def wavelength_at(wave_wcs: WCS, x: float, y: float) -> tuple[float, float] | None:
+    """Central wavelength and bandwidth (um) at zero-based pixel (x, y)."""
+    values = wave_wcs.pixel_to_world_values(float(x), float(y))
+    wavelength, bandwidth = (
+        float((value * u.Unit(unit)).to_value(u.um))
+        for value, unit in zip(values, wave_wcs.world_axis_units, strict=True)
+    )
+    if not (
+        np.isfinite(wavelength) and np.isfinite(bandwidth) and wavelength > 0 and bandwidth > 0
+    ):
+        return None
+    return wavelength, bandwidth

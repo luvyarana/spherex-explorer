@@ -21,19 +21,16 @@ Fluxes come from A17 (``photometry.measure_fits_aperture``), in microjansky.
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.time import Time
-from astropy.wcs import WCS, FITSFixedWarning
 
 from .photometry import ApertureError, ApertureReason, measure_fits_aperture
-from .wcs import celestial_wcs, observation_midpoint, sky_to_pixel
+from .wcs import celestial_wcs, observation_midpoint, sky_to_pixel, spectral_wcs, wavelength_at
 
 PROVENANCE = "IMAGE alternate WCS W / WCS-WAVE, at the measured pixel"
 
@@ -56,33 +53,6 @@ class SpectralSample:
             return None
         half = self.bandwidth_um / 2
         return (self.wavelength_um - half, self.wavelength_um + half)
-
-
-def spectral_wcs(hdus: fits.HDUList, header: fits.Header) -> WCS | None:
-    """The wavelength lookup WCS of an image, or None without ``WCS-WAVE``."""
-    if "WCS-WAVE" not in hdus:
-        return None
-    header = header.copy()
-    # SIP belongs to the celestial transform, not to the spectral lookup (as A17)
-    for key in ("A_ORDER", "B_ORDER", "AP_ORDER", "BP_ORDER"):
-        header.remove(key, ignore_missing=True)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", FITSFixedWarning)
-        return WCS(header, hdus, key="W")
-
-
-def wavelength_at(wave_wcs: WCS, x: float, y: float) -> tuple[float, float] | None:
-    """Central wavelength and bandwidth (um) at zero-based pixel (x, y)."""
-    values = wave_wcs.pixel_to_world_values(float(x), float(y))
-    wavelength, bandwidth = (
-        float((value * u.Unit(unit)).to_value(u.um))
-        for value, unit in zip(values, wave_wcs.world_axis_units, strict=True)
-    )
-    if not (
-        np.isfinite(wavelength) and np.isfinite(bandwidth) and wavelength > 0 and bandwidth > 0
-    ):
-        return None
-    return wavelength, bandwidth
 
 
 def spectral_sample(
