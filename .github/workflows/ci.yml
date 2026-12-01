@@ -119,6 +119,9 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
           psql -X -v ON_ERROR_STOP=1 -f test_schema_v2.sql
 
+      - name: Verify A2 observation and comparison persistence
+        run: psql -X -v ON_ERROR_STOP=1 -f test_a2_persistence.sql
+
       - name: Check the v2 ER diagram and the live v2 database agree
         run: python3 check_consistency.py --mmd SPHEREx_ER_v2.mmd
 
