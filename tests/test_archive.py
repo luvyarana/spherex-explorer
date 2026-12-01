@@ -1,3 +1,6 @@
+import hashlib
+from datetime import UTC, datetime
+
 import pytest
 
 from spherex_reduction.archive import validate_archive_url
@@ -45,11 +48,17 @@ def test_bounded_download(monkeypatch, tmp_path, declared, data, expected):
     url = "https://irsa.ipac.caltech.edu/data/file.fits"
 
     if expected is None:
-        archive.download_product(url, destination, max_bytes=4)
+        manifest = archive.download_product(
+            url, destination, source_id="obs1", release="dr1", max_bytes=4
+        )
         assert destination.read_bytes() == data
+        assert (manifest.source_id, manifest.release, manifest.source_url) == ("obs1", "dr1", url)
+        assert manifest.size_bytes == len(data)
+        assert manifest.sha256 == hashlib.sha256(data).hexdigest()
+        assert datetime.fromisoformat(manifest.retrieved_at).tzinfo == UTC
     else:
         with pytest.raises(ValueError, match=expected):
-            archive.download_product(url, destination, max_bytes=4)
+            archive.download_product(url, destination, source_id="obs1", release="dr1", max_bytes=4)
         assert list(tmp_path.iterdir()) == []
 
 
@@ -67,6 +76,8 @@ def test_retry_budget(monkeypatch, tmp_path, status, calls):
     monkeypatch.setattr(archive, "_download_once", download)
     monkeypatch.setattr(archive.time, "sleep", sleep)
     with pytest.raises(URLError):
-        archive.download_product(url, tmp_path / "product.fits", max_bytes=4)
+        archive.download_product(
+            url, tmp_path / "product.fits", source_id="obs1", release="dr1", max_bytes=4
+        )
     assert download.call_count == calls
     assert sleep.call_count == calls - 1

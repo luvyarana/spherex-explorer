@@ -1,7 +1,10 @@
 """Download public SPHEREx products listed by the IRSA archive."""
 
+import hashlib
 import math
 import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError, URLError
@@ -29,17 +32,40 @@ class _NoRedirect(HTTPRedirectHandler):
         raise HTTPError(req.full_url, code, "Archive redirect refused", headers, fp)
 
 
+@dataclass(frozen=True)
+class IngestManifest:
+    """Provenance for a successfully retrieved archive product."""
+
+    source_id: str
+    release: str
+    source_url: str
+    retrieved_at: str
+    size_bytes: int
+    sha256: str
+
+
 def download_product(
-    url: str, destination: Path, *, max_bytes: int, timeout: float = 30, attempts: int = 3
-) -> None:
+    url: str,
+    destination: Path,
+    *,
+    source_id: str,
+    release: str,
+    max_bytes: int,
+    timeout: float = 30,
+    attempts: int = 3,
+) -> IngestManifest:
     """Download a complete product, retrying transient failures within a fixed budget."""
     validate_archive_url(url)
+    if not source_id.strip() or not release.strip():
+        raise ValueError("Source ID and release are required.")
     if max_bytes <= 0 or not math.isfinite(timeout) or timeout <= 0 or attempts < 1:
         raise ValueError("The size limit, timeout and attempt count must be positive.")
     for attempt in range(attempts):
         try:
-            _download_once(url, destination, max_bytes, timeout)
-            return
+            received, sha256 = _download_once(url, destination, max_bytes, timeout)
+            return IngestManifest(
+                source_id, release, url, datetime.now(UTC).isoformat(), received, sha256
+            )
         except HTTPError as error:
             if error.code not in {429, 500, 502, 503, 504} or attempt == attempts - 1:
                 raise
@@ -53,8 +79,9 @@ def download_product(
         time.sleep(2 ** min(attempt, 3))
 
 
-def _download_once(url: str, destination: Path, max_bytes: int, timeout: float) -> None:
+def _download_once(url: str, destination: Path, max_bytes: int, timeout: float) -> tuple[int, str]:
     opener = build_opener(_NoRedirect())
+    checksum = hashlib.sha256()
     temporary_path = None
     try:
         with opener.open(url, timeout=timeout) as response:
@@ -69,9 +96,11 @@ def _download_once(url: str, destination: Path, max_bytes: int, timeout: float) 
                     if received > max_bytes:
                         raise ValueError("Archive product exceeds the size limit.")
                     output.write(chunk)
+                    checksum.update(chunk)
                 if received == 0 or (declared is not None and received != int(declared)):
                     raise ValueError("Archive product is empty or incomplete.")
         temporary_path.replace(destination)
+        return received, checksum.hexdigest()
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
