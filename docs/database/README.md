@@ -101,6 +101,7 @@ erDiagram
 | [SPHEREx_ER_Diagram.svg](SPHEREx_ER_Diagram.svg) | The same diagram, rendered |
 | [SPHEREx_ER_Design.md](SPHEREx_ER_Design.md) | Assumptions, entity and attribute definitions, functional dependencies and the 1NF to 3NF analysis |
 | [SPHEREx_Audit.md](SPHEREx_Audit.md) | Audit of the design decisions and the problems corrected |
+| [assumptions.md](assumptions.md) | Every design and FITS assumption, what real files have verified, and what is still open |
 | [check_consistency.py](check_consistency.py) | Checks that the diagram and the database agree (live PostgreSQL, or `--static` against schema.sql) |
 
 ## Run the tests
