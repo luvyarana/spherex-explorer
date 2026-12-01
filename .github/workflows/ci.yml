@@ -134,6 +134,11 @@ jobs:
       - name: Check the ER diagram (v2 + v2.1) and the live database agree
         run: python3 check_consistency.py --mmd SPHEREx_ER_v2.mmd
 
+      - name: Upgrade to v2.2 and run the v2.2 tests
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f schema_v22_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v22.sql
+
       - name: Upgrade legacy v1 rows (failed jobs with no error text)
         env:
           PGDATABASE: spherex_upgrade_test
@@ -177,3 +182,22 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f schema_v21_additions.sql
           psql -X -v ON_ERROR_STOP=1 -f test_schema_v21_rollback.sql
           psql -X -v ON_ERROR_STOP=1 -f test_schema_v2.sql
+
+      - name: Upgrade to v2.2 keeps existing footprints for regeneration
+        env:
+          PGDATABASE: spherex_v22_upgrade_test
+        run: |
+          createdb spherex_v22_upgrade_test
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v22_upgrade.sql
+
+      - name: Roll back v2.2 to v2.1 and rerun the v2.1 tests
+        env:
+          PGDATABASE: spherex_v22_rollback_test
+        run: |
+          createdb spherex_v22_rollback_test
+          psql -X -v ON_ERROR_STOP=1 -f schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema_v2_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema_v21_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f schema_v22_additions.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v22_rollback.sql
+          psql -X -v ON_ERROR_STOP=1 -f test_schema_v21.sql
