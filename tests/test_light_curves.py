@@ -117,3 +117,29 @@ def test_missing_variance_keeps_measured_flux_when_limit_is_requested(science_fr
     assert point.status is LightCurveStatus.MEASURED
     assert point.flux_ujy is not None
     assert point.flux_uncertainty_ujy is point.upper_limit_ujy is point.limit_sigma is None
+
+
+def test_ophelia_corrected_flux_and_limit_share_provenance():
+    from spherex_reduction.light_curves import measure_light_curve_point
+
+    directory = os.environ.get("SPHEREX_OPHELIA_DR1_DIR")
+    if not directory:
+        pytest.skip("set SPHEREX_OPHELIA_DR1_DIR to the full-frame Ophelia pair")
+    path = Path(directory) / "level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits"
+    result = measure_light_curve_point(
+        path,
+        SkyCoord(38.222978, 12.247950, unit="deg"),
+        passband_key=None,
+        radius=2.5,
+        annulus=(5, 9),
+        correct_epsf=True,
+        limit_sigma=3,
+    )
+    assert result.status is LightCurveStatus.UPPER_LIMIT
+    assert result.flux_method == "epsf_corrected_aperture"
+    assert result.flux_ujy == pytest.approx(6224.49, abs=0.1)
+    assert result.flux_uncertainty_ujy == pytest.approx(129.58, abs=0.05)
+    assert result.limit_sigma == 3
+    expected_limit = result.flux_ujy + 3 * result.flux_uncertainty_ujy
+    assert result.upper_limit_ujy == pytest.approx(expected_limit)
+    assert result.wavelength_provenance == "IMAGE alternate WCS W / WCS-WAVE"
