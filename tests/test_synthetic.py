@@ -101,3 +101,27 @@ def test_nonfinite_stamp_is_rejected(tmp_path, injection_frame, bad_pixel):
     result = inject_epoch(path, pixel_to_sky(wcs, 7, 16), 80)
     np.testing.assert_equal(result.science[16, 16], bad_pixel)
     assert result.science[:, 1:14].sum() == pytest.approx(80)
+
+
+def test_irregular_epochs_recover_motion_rate(tmp_path, injection_frame):
+    wcs, image = injection_frame
+    initial_sky = pixel_to_sky(wcs, 16, 16)
+    y, x = np.indices(image.shape)
+    recovered = []
+    for days, date in [(0, "01"), (1, "02"), (4, "05")]:
+        path = tmp_path / f"epoch-{date}.fits"
+        write_epoch(path, wcs, image, midpoint=f"2025-08-{date}T00:00:00")
+        truth = initial_sky.spherical_offsets_by(days * u.arcsec, -2 * days * u.arcsec)
+        result = inject_epoch(path, truth, 80)
+        total = result.science.sum()
+        measured_x = (x * result.science).sum() / total
+        measured_y = (y * result.science).sum() / total
+        recovered.append((result.midpoint, pixel_to_sky(wcs, measured_x, measured_y)))
+
+    first_time, first_sky = recovered[0]
+    for (midpoint, sky), expected_days in zip(recovered[1:], (1, 4), strict=True):
+        days = (midpoint - first_time).to_value(u.day)
+        assert days == pytest.approx(expected_days)
+        east, north = first_sky.spherical_offsets_to(sky)
+        assert east.arcsec / days == pytest.approx(1, abs=0.006)
+        assert north.arcsec / days == pytest.approx(-2, abs=0.006)
