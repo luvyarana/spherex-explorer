@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from spherex_reduction.variability import assess_constant_flux
@@ -27,3 +28,22 @@ def test_small_sample_suppresses_statistic():
 def test_bad_uncertainties_are_refused(sigma):
     with pytest.raises(ValueError):
         assess_constant_flux([1, 2, 3], sigma)
+
+
+def test_seeded_constant_sources_have_nominal_false_positive_rate():
+    rng = np.random.default_rng(20260803)
+    uncertainties = np.array([0.5, 1.0, 1.5, 2.0, 0.7, 1.2])
+    fluxes = 10 + rng.normal(size=(2000, uncertainties.size)) * uncertainties
+    p_values = [assess_constant_flux(flux, uncertainties).p_value for flux in fluxes]
+
+    assert np.mean(np.asarray(p_values) < 0.05) == pytest.approx(0.05, abs=0.015)
+
+
+def test_seeded_variable_sources_are_recovered_at_declared_amplitude():
+    rng = np.random.default_rng(20260804)
+    uncertainties = np.array([0.5, 1.0, 1.5, 2.0, 0.7, 1.2])
+    means = np.array([8, 12, 8, 12, 8, 12])
+    fluxes = means + rng.normal(size=(500, uncertainties.size)) * uncertainties
+    p_values = [assess_constant_flux(flux, uncertainties).p_value for flux in fluxes]
+
+    assert np.mean(np.asarray(p_values) < 0.05) >= 0.95
