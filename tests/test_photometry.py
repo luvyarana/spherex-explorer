@@ -34,3 +34,20 @@ def test_masked_aperture_is_refused(science_frame):
     position = pixel_to_sky(celestial_wcs(observation.science_header), 16, 16)
     with pytest.raises(ValueError, match="aperture has missing or unusable pixels"):
         measure_aperture(observation, position, radius=2, annulus=(4, 6))
+
+
+@pytest.mark.parametrize("missing_variance", [False, True])
+def test_uncertainty_includes_aperture_and_sky_terms(science_frame, missing_variance):
+    frame = science_frame(omit=("VARIANCE",) if missing_variance else ())
+    observation = read_observation(frame.path)
+    position = pixel_to_sky(celestial_wcs(observation.science_header), 16, 16)
+    result = measure_aperture(observation, position, radius=2, annulus=(4, 6))
+
+    if missing_variance:
+        assert result.independent_pixel_uncertainty_ujy is None
+    else:
+        n, m = result.aperture_pixels, result.sky_pixels
+        area = (6 * u.arcsec).to_value(u.rad) ** 2 * u.sr
+        scale = (1 * u.MJy / u.sr * area).to_value(u.uJy)
+        expected = scale * np.sqrt(0.25 * (n + n**2 / m))
+        assert result.independent_pixel_uncertainty_ujy == pytest.approx(expected, rel=1e-6)

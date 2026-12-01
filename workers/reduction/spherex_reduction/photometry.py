@@ -19,6 +19,7 @@ class ApertureMeasurement:
     sky_annulus_pix: tuple[float, float]
     aperture_pixels: int
     sky_pixels: int
+    independent_pixel_uncertainty_ujy: float | None
     plane_selector: str = "primary"
     wavelength_um: float | None = None
     response_provenance: str | None = None
@@ -71,11 +72,23 @@ def measure_aperture(
     background = np.mean(image[sky], dtype=np.float64)
     signal = np.sum(image[aperture] - background, dtype=np.float64)
     scale = (unit * local_pixel_solid_angle(wcs, x, y)).to_value(u.uJy)
+    n_aperture, n_sky = int(aperture.sum()), int(sky.sum())
+    uncertainty = None
+    if observation.variance is not None and observation.variance_header is not None:
+        variance_unit = u.Unit(observation.variance_header.get("BUNIT", ""), parse_strict="silent")
+        if variance_unit.is_equivalent(unit**2):
+            variance = observation.variance[cut] * variance_unit.to(unit**2)
+            selected = variance[aperture | sky]
+            if np.all(np.isfinite(selected) & (selected > 0)):
+                total = variance[aperture].sum(dtype=float)
+                total += (n_aperture / n_sky) ** 2 * variance[sky].sum(dtype=float)
+                uncertainty = float(np.sqrt(total) * scale)
     return ApertureMeasurement(
         float(signal * scale),
         background * unit,
         radius,
         annulus,
-        int(aperture.sum()),
-        int(sky.sum()),
+        n_aperture,
+        n_sky,
+        uncertainty,
     )
