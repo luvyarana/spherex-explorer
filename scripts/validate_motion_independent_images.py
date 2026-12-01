@@ -39,6 +39,8 @@ from spherex_reduction.wcs import celestial_wcs, observation_midpoint, pixel_to_
 
 RATE_WINDOW = RateWindow(0.5, 300.0)
 PIXEL_POSITION_VARIANCE = 0.25
+RATE_ERROR_CHI2_68 = 2.30
+RATE_ERROR_CHI2_95 = 5.99
 
 
 def run(first_path: Path, second_path: Path, output: Path, *, trials: int = 50, seed: int = 15017):
@@ -62,6 +64,7 @@ def run(first_path: Path, second_path: Path, output: Path, *, trials: int = 50, 
             clean_trials = detected_both = associated = rate_recovered = 0
             absolute_rate_errors = []
             peak_position_errors_pix = []
+            rate_error_chi2 = []
             for _ in range(trials):
                 positions = None
                 for _ in range(20_000):
@@ -139,6 +142,10 @@ def run(first_path: Path, second_path: Path, output: Path, *, trials: int = 50, 
                 fit = estimate_motion(track, max_span_hours=84)
                 fitted_speed = float(np.hypot(fit.east_arcsec_per_hour, fit.north_arcsec_per_hour))
                 absolute_rate_errors.append(abs(fitted_speed - rate))
+                rate_delta = np.array([fit.east_arcsec_per_hour - rate, fit.north_arcsec_per_hour])
+                rate_error_chi2.append(
+                    float(rate_delta @ np.linalg.solve(fit.rate_covariance, rate_delta))
+                )
                 rate_recovered += RATE_WINDOW.allows(fitted_speed)
 
             rows.append(
@@ -161,6 +168,16 @@ def run(first_path: Path, second_path: Path, output: Path, *, trials: int = 50, 
                     "peak_position_rms_pix": (
                         float(np.sqrt(np.mean(np.sum(np.square(peak_position_errors_pix), axis=1))))
                         if peak_position_errors_pix
+                        else ""
+                    ),
+                    "rate_error_68pct_coverage": (
+                        float(np.mean(np.asarray(rate_error_chi2) <= RATE_ERROR_CHI2_68))
+                        if rate_error_chi2
+                        else ""
+                    ),
+                    "rate_error_95pct_coverage": (
+                        float(np.mean(np.asarray(rate_error_chi2) <= RATE_ERROR_CHI2_95))
+                        if rate_error_chi2
                         else ""
                     ),
                     "provisional_two_epoch_fit": True,
