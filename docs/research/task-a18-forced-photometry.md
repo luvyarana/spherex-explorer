@@ -69,3 +69,18 @@ lower tail of the background error, so the identical counts are expected.
 This is a check of fixed-position, uncorrected aperture flux on the sampled
 DR1 backgrounds. Broader release-level calibration and ePSF-corrected
 coverage remain open.
+
+## ePSF-corrected limits
+
+Run the same command with both `--injection-coverage` and
+`--correct-epsf`. This uses the same 256 positions per exposure. The
+injected signal is the local embedded ePSF sampled at native pixel centers
+and normalized to unit sum. In this mode the injected levels are 2, 3 and
+5 times the corrected uncertainty, and the truth is the total modeled
+source flux. Measurement applies the same ePSF model to correct throughput.
+
+The corrected run reproduced the table's counts at all three levels.
+Coverage was 968/1,024 (94.5%) per level at nominal 95% confidence.
+This matched-model test checks the correction and limit together on real
+backgrounds. It does not quantify ePSF mismatch, subpixel-phase variation
+(the grid uses integer pixel centers), or coverage on other exposures.
