@@ -64,3 +64,14 @@ def test_large_opposite_signed_fluxes_have_finite_standardized_residuals():
     expected = 8 / 3
     assert result is not None
     assert result.chi_squared == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("factor", [1e-6, 1e6])
+def test_chi_square_is_invariant_under_common_flux_scale(factor):
+    flux = np.array([-2, 3, 8])
+    sigma = np.array([1, 2, 3])
+    baseline = assess_constant_flux(flux, sigma)
+    scaled = assess_constant_flux(flux * factor, sigma * factor)
+    assert scaled.mean_flux_ujy == pytest.approx(baseline.mean_flux_ujy * factor)
+    assert scaled.chi_squared == pytest.approx(baseline.chi_squared)
+    assert scaled.p_value == pytest.approx(baseline.p_value)
