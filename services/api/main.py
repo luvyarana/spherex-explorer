@@ -5,6 +5,7 @@ The application currently exposes a single /health endpoint.
 """
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 app = FastAPI(
     title="SPHEREx Explorer API",
@@ -18,7 +19,20 @@ app = FastAPI(
 
 
 @app.get("/health", tags=["Health"], deprecated=True)
-@app.get("/v1/health", tags=["Health"])
 async def health_check() -> dict:
     """Return API process health; dependency readiness is not yet implemented."""
     return {"status": "ok", "service": "spherex-explorer-api"}
+
+
+@app.get(
+    "/v1/health", tags=["Health"], responses={503: {"description": "Dependencies unavailable"}}
+)
+async def readiness_check() -> JSONResponse:
+    """Fail closed until PostgreSQL, Redis and worker heartbeat checks are wired."""
+    return JSONResponse(
+        status_code=503,
+        content={
+            "status": "unavailable",
+            "components": dict.fromkeys(("postgresql", "redis", "worker"), "not_configured"),
+        },
+    )
