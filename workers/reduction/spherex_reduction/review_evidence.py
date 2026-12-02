@@ -54,9 +54,12 @@ from .quality import bit_counts, flag_bits, reject_mask
 from .track_quality import assess_track
 from .wcs import celestial_wcs, sky_to_pixel
 
-FORMAT_VERSION = "1.0"
+FORMAT_VERSION = "1.1"  # 1.1: missing epochs carry a near-miss detection
 #: a rate this close to either end of the window (as a fraction of that end)
 RATE_EDGE_FRACTION = 0.10
+#: a supplied detection at a missing epoch within this chi-square of the prediction
+#: is shown as a near miss (outside the association gate, but close); provisional
+NEAR_MISS_CHI2 = 100.0
 #: half-size of the pixel box inspected around a position (3 x 3)
 INSPECT_HALF_PIX = 1
 
@@ -166,7 +169,9 @@ class MissingEpoch:
     observation_time_utc: str | None  # None when the epoch's time was not supplied
     predicted: SkyPrediction | None
     inspection: PlaneInspection | None = None  # at the predicted pixel
-    reason: str | None = None  # off_image, masked or not_detected, when it can be told
+    # off_image, outside_gate, masked or not_detected, when it can be told
+    reason: str | None = None
+    nearest: DetectionEvidence | None = None  # closest supplied detection, if a near miss
 
 
 @dataclass(frozen=True)
@@ -297,7 +302,12 @@ def build_review_packet(
     for archive_id in track.missing_epochs:
         t = epoch_times.get(archive_id)
         predicted = None if t is None else fit.to_sky(*fit.predict(t))
-        inspection = reason = None
+        inspection = reason = nearest = None
+        # a detection that was found but fell outside the gate must not read as "not detected"
+        near = [fit.evidence(d) for d in detections.values() if d.archive_id == archive_id]
+        near = [e for e in near if e.chi2 <= NEAR_MISS_CHI2]
+        if near:
+            nearest = annotate(min(near, key=lambda e: (e.chi2, e.key)))
         plane = planes.get(archive_id)
         if predicted is not None and plane is not None:
             sky = SkyCoord(predicted.ra_deg, predicted.dec_deg, unit="deg")
@@ -305,12 +315,18 @@ def build_review_packet(
             inspection = inspect(plane, x, y)
             if not inspection.on_image:
                 reason = "off_image"
+            elif nearest is not None:
+                reason = "outside_gate"
             elif inspection.rejected:
                 reason = "masked"
             elif plane.flags is not None:
                 reason = "not_detected"
+        elif nearest is not None:
+            reason = "outside_gate"
         missing.append(
-            MissingEpoch(archive_id, None if t is None else _utc(t), predicted, inspection, reason)
+            MissingEpoch(
+                archive_id, None if t is None else _utc(t), predicted, inspection, reason, nearest
+            )
         )
 
     quality = assess_track(

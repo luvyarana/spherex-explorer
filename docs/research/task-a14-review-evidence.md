@@ -26,6 +26,7 @@ changes the track: `track_keys` are its member keys, in time order.
 | Reason | Meaning |
 | --- | --- |
 | `off_image` | The prediction falls outside the image |
+| `outside_gate` | A supplied detection from that epoch lies within χ² 100 of the prediction but outside the association gate. It is listed as `nearest` so the reviewer sees it (format 1.1) |
 | `masked` | It falls on pixels the quality policy rejects |
 | `not_detected` | Clean pixels, but nothing was found: the most informative case |
 | none | No FLAGS plane, so masked and undetected cannot be told apart |
