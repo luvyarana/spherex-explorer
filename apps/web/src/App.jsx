@@ -46,9 +46,16 @@ function SkyMap({ observations, selected, onSelect, searchCentre }) {
       ctx.strokeRect(0, y, 800, 0)
       ctx.fillText(`Dec ${90 - (y * 180) / 400}°`, 8, y - 6)
     }
+    ctx.fillStyle = '#79dce9'
     for (const point of points) {
-      ctx.fillStyle = point.id === selected ? '#ffdc9b' : '#79dce9'
-      wrappedArc(ctx, point.x, point.y, point.id === selected ? 7 : 4)
+      if (point.id === selected) continue
+      wrappedArc(ctx, point.x, point.y, 4)
+      ctx.fill()
+    }
+    const activePoint = points.find((point) => point.id === selected)
+    if (activePoint) {
+      ctx.fillStyle = '#ffdc9b'
+      wrappedArc(ctx, activePoint.x, activePoint.y, 7)
       ctx.fill()
     }
     if (searchCentre) {
@@ -275,6 +282,12 @@ export default function App() {
             <dd>{observation.band}</dd>
             <dt>Product</dt>
             <dd>{observation.product}</dd>
+            {observation.capabilities?.length > 0 && (
+              <>
+                <dt>Capabilities</dt>
+                <dd>{observation.capabilities.join(', ')}</dd>
+              </>
+            )}
           </dl>
         </section>
       )}
