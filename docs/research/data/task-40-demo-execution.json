@@ -1,0 +1,49 @@
+{
+  "git_revision": "d050a10",
+  "postgres_version": "17.11 (Homebrew)",
+  "schema_revision": "v2.2",
+  "fits_source": "verified_local_cache",
+  "ingest_workflow": {
+    "health": {
+      "status": "ready",
+      "components": {
+        "postgresql": "ready",
+        "worker": "ready"
+      }
+    },
+    "first_job_id": "3b522496-cc2b-42ae-be33-55db907c0e4a",
+    "first_job_initial_state": "queued",
+    "first_job_final_state": "succeeded",
+    "observation_uuid": "9e987918-bdba-4adf-ab76-37aa44c943bf",
+    "observation_summary": {
+      "observation_id": "9e987918-bdba-4adf-ab76-37aa44c943bf",
+      "archive_id": "level2_2025W31_1A_0538_4D2_spx_l2b-v27-2026-222",
+      "observation_time": "2025-07-30T21:08:21.946000Z",
+      "ra_center_deg": 38.58283543699531,
+      "dec_center_deg": 11.779150716972744,
+      "band": "D2",
+      "product": "spectral_image",
+      "capabilities": [
+        "direct_detection"
+      ]
+    },
+    "provenance_sha256": "13989edb5d549bbceb85f5b88aa2082ee7039e3ae856586170f91fb69095e840",
+    "repeat_job_id": "e5cd90ae-36f2-4567-9bb3-871be735a1cb",
+    "repeat_job_final_state": "succeeded",
+    "repeat_observation_uuid": "9e987918-bdba-4adf-ab76-37aa44c943bf",
+    "idempotent_observation_uuid_match": true,
+    "comparison_submission_status_without_a25": 503
+  },
+  "scientific_workflow": {
+    "a1_difference_allowed": false,
+    "a1_fallback_capability": "direct_tracking",
+    "a1_reasons": [
+      "passband_mismatch"
+    ],
+    "difference_significance_enabled": false,
+    "direct_detection_peaks": {
+      "2025W31_1A_0538_4": 24304,
+      "2025W31_2A_0552_1": 26077
+    }
+  }
+}
