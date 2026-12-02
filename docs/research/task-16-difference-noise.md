@@ -73,8 +73,39 @@ Where the passbands match (within about 0.1° of the nucleus, A1) there are
 too few isolated stars to check alignment and PSF matching; where there are
 enough stars, the passbands differ. The l2b-v20 pair is refused for the
 same reason, and the five Ophelia exposures never repeat a passband at one
-sky position. Same-wavelength revisits come with later survey passes, so a
-real qualification needs a later pass or a deep field.
+sky position.
+
+**Searching all 52 DR1 detector-2 images of M101** (May and December 2025,
+headers only) for pairs whose passbands match over a whole region:
+
+- May against December pairs match at the nucleus (97.8% band overlap for
+  `0176_4` / `0650_3`) but the second pass is rotated by about 180°, so
+  the wavelength maps run opposite ways and only a strip matches (15% of a
+  120 px box, 4% of 800 px). A1 refuses, as it should.
+- Two December revisits with nearly the same pointing match over 100% of a
+  0.25° region: `0223_1` / `0306_1` (8 h apart, M101 on the same pixel) and
+  `0005_1` / `0129_1` (94 h). **A1 allows differencing** on boxes up to
+  600 px (8 h) and 400 px (94 h). The next gates close:
+
+| Pair | Box | A11 held-out RMS (limit 0.10 px) | Task 14 |
+| --- | --- | --- | --- |
+| 8 h | 250–600 px | 0.11–0.14 px, offset ~0.02 px | FWHM 1.18 / 1.49 px, χ² 5.7–7.6 |
+| 94 h | 300–600 px | 0.15–0.24 px | χ² 4.9–6.7 |
+
+Two causes are likely, both in the method rather than the data:
+
+1. **A11's limit is at the noise of its own centroids.** The refined offset
+   is only ~0.02 px, but two Gaussian centroids per undersampled star
+   scatter about 0.1 px, so a 0.10 px held-out RMS is barely reachable.
+2. **Task 13's bilinear resampling widens the target.** In the 8 h pair the
+   nucleus sits on the same pixel in both images, yet the target's stars
+   come out 25% wider: bilinear interpolation smooths an undersampled star,
+   and only the target is resampled. Task 14 then sees a PSF mismatch that
+   its Gaussian model (a recorded shortcut) cannot remove.
+
+So a real difference is one method change away (A11 centroids or limit,
+and a resampling that does not widen undersampled stars), not a data
+problem.
 
 ## Limits
 
