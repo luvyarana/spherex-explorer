@@ -27,3 +27,8 @@ The browser also passed a local integration check through Vite, the Task 30
 observation adapter and PostgreSQL 17. A D2 cone crossing RA 0° returned the
 two allowed seeded observations and excluded a third outside the test access
 scope. Keyboard selection displayed the selected row's product and capability.
+
+The candidate track viewer reads `/v1/tracks/{track_id}`. A browser fixture
+check showed provisional motion, signed rates, an alternate position and a
+missing detection. A subsequent 404 preserved the previous track. A live
+track data service is needed to verify the workflow with persisted candidates.
