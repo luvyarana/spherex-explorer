@@ -139,7 +139,15 @@ export default function App() {
       if (value) query.set(key, value)
     }
     setFormError('')
-    setSearchCentre({ ra, dec })
+    setSearchCentre({
+      ra,
+      dec,
+      radius,
+      start,
+      end,
+      band: query.get('band'),
+      product: query.get('product'),
+    })
     setObservations([])
     setSelected(null)
     setNextPage(null)
@@ -255,6 +263,18 @@ export default function App() {
         RA decreases from left to right. North is up.
         {searchCentre && ' The white ring marks the search centre.'}
       </p>
+      {searchCentre && (
+        <p>
+          Search region: RA {searchCentre.ra}°, Dec {searchCentre.dec}°, radius{' '}
+          {searchCentre.radius}°
+          {searchCentre.start &&
+            ` · From ${searchCentre.start.replace('T', ' ')} UTC`}
+          {searchCentre.end &&
+            ` · Before ${searchCentre.end.replace('T', ' ')} UTC`}
+          {searchCentre.band && ` · Band ${searchCentre.band}`}
+          {searchCentre.product && ` · Product ${searchCentre.product}`}
+        </p>
+      )}
       {observations.length > 0 && (
         <ul aria-label="Observation results">
           {observations.map((row) => (
