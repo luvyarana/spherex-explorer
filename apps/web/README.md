@@ -9,3 +9,21 @@ npm run lint        # ESLint
 npm run format:check  # Prettier, check only (npm run format fixes)
 npm run build       # production build into dist/
 ```
+
+Start the Task 30 API with its observation search adapter on
+`http://127.0.0.1:8000` alongside `npm run dev`. Vite forwards
+`/v1` requests to that local server. In production, serve the app and
+route `/v1` to the configured API on the same origin. The map draws observation
+centres from the pages loaded so far. Load more to append the next page
+without clearing the current selection. Select a marker or use the result
+list to select an observation with the keyboard.
+
+Browser verification used a local fixture with two observation pages.
+Search displayed the first observation. Keyboard selection opened its
+details, Load more appended the second observation and preserved the
+selection, and Clear search reset the results and selection.
+
+The browser also passed a local integration check through Vite, the Task 30
+observation adapter and PostgreSQL 17. A D2 cone crossing RA 0° returned the
+two allowed seeded observations and excluded a third outside the test access
+scope. Keyboard selection displayed the selected row's product and capability.
