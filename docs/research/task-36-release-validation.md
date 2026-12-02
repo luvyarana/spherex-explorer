@@ -58,8 +58,7 @@ Both pairs returned `passband_mismatch`, with zero sampled passband
 compatibility and direct tracking available as a fallback. Alignment,
 PSF matching and significance qualification were skipped for these
 pairs because the A1 prerequisite failed. The December M101 pairs in the
-[Task 16 findings](task-16-difference-noise.md) require separate FITS
-inputs and were not rerun here.
+[Task 16 findings](task-16-difference-noise.md) are evaluated separately below.
 
 ## Release evidence still needed
 
@@ -69,3 +68,29 @@ pair suitability and difference significance decisions on the release
 revision, and explicit classification of skipped or unsupported modes.
 Real stable-star calibration and blind real-field track purity remain
 open scientific validation work.
+
+
+## December M101 difference gates
+
+Run `PYTHONPATH=workers/reduction python -m scripts.validate_m101_difference "$reference" "$target" --size 400`
+with the public IRSA DR1 FITS products listed below. Repeat with `--size 200`.
+The runner uses strict square cutouts centred at ICRS (210.8023°, 54.3489°).
+Suitability uses cones of 0.25° and 0.50° for the respective cutouts.
+
+| Reference / target | Pixels per side | A1 | First refusal |
+| --- | ---: | --- | --- |
+| 0223_1D2 / 0306_1D2 | 200 | Allowed | Alignment had five held-out stars |
+| 0223_1D2 / 0306_1D2 | 400 | Allowed | PSF residual χ² = 6.43. Alignment passed at 0.090 px with 30 held-out stars |
+| 0005_1D2 / 0129_1D2 | 200 | Allowed | Alignment had too few stars |
+| 0005_1D2 / 0129_1D2 | 400 | Allowed | Target lacks full strict cutout coverage |
+
+Significance stays disabled in all four configurations. The focused
+difference, matching and alignment suite had 30 passed and one skipped
+optional FITS test.
+
+| FITS product | SHA-256 |
+| --- | --- |
+| level2_2025W50_1A_0005_1D2_spx_l2b-v27-2026-209.fits | a66ca08a8d996ac973c8ca0f793757b96c2822896426a1eef1416f573b0f464d |
+| level2_2025W50_1A_0223_1D2_spx_l2b-v27-2026-209.fits | eb95684e4670c101869c12e2d962b2e8a205aaefb90e24a8da980745c12f02a5 |
+| level2_2025W50_1A_0306_1D2_spx_l2b-v27-2026-209.fits | 51a32fefe5645207737de68ced0c9cf4f6d2df13933e35ba4ab3cada3b7f4551 |
+| level2_2025W50_2A_0129_1D2_spx_l2b-v27-2026-210.fits | 2ac97ab2620c0f59d5db1904ce54b79652bf69fb527f7e62bf11030fd63d2637 |
