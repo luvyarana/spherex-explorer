@@ -46,8 +46,23 @@ RA = 0 meridian.
 
 ## Astrometric floor and spacecraft position (2 Dec)
 
-- Each sky covariance gets 0.17″ added in quadrature per axis, measured
-  from stars on DR1 detector 2 (`ASTROMETRIC_FLOOR_ARCSEC`).
+- Each sky covariance gets 0.17″ added in quadrature per axis
+  (`ASTROMETRIC_FLOOR_ARCSEC`). It is measured from isolated bright stars
+  fitted with the ePSF in two exposures of the same field (Ophelia,
+  `0538_1` / `0538_2`, 2 minutes apart; detector 2 also with pairs 4
+  minutes and 81 hours apart):
+
+  | Detector | Stars | Floor per detection |
+  | --- | ---: | ---: |
+  | D1 | 115 | 0.114–0.116″ |
+  | D2 | 90–97 | 0.142–0.167″ |
+  | D3 | 26 | 0.148–0.169″ |
+  | D4 | 137 | 0.116–0.117″ |
+  | D5 | 70 | 0.118–0.124″ |
+  | D6 | 18 | 0.097–0.140″ |
+
+  One value, 0.17″, covers every detector: it is generous for D1, D4 and
+  D5, and D3 and D6 rest on few stars.
 - A detection can carry the spacecraft position at mid-exposure
   (`observer_km`) for the parallax term in Task 21. It is **not stored**:
   like sky position and time in the v1 schema, it comes from the
