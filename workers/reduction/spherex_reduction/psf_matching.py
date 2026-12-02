@@ -193,13 +193,13 @@ def _inject(image: AlignedImage, xy: np.ndarray, flux: float, fwhm: float) -> Al
     science = image.science.copy()
     sigma = fwhm / FWHM_PER_SIGMA
     ny, nx = science.shape
-    yy, xx = np.mgrid[:ny, :nx]
+    r = int(np.ceil(5 * sigma)) + 1
     for x, y in xy:
-        r = int(np.ceil(5 * sigma)) + 1
         cx, cy = int(round(x)), int(round(y))
-        sl = (slice(cy - r, cy + r + 1), slice(cx - r, cx + r + 1))
-        g = np.exp(-((xx[sl] - x) ** 2 + (yy[sl] - y) ** 2) / (2 * sigma**2))
-        science[sl] += flux * g / (2 * np.pi * sigma**2)
+        y0, y1, x0, x1 = max(cy - r, 0), min(cy + r + 1, ny), max(cx - r, 0), min(cx + r + 1, nx)
+        yy, xx = np.mgrid[y0:y1, x0:x1]  # the stamp only, not the whole image
+        g = np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * sigma**2))
+        science[y0:y1, x0:x1] += flux * g / (2 * np.pi * sigma**2)
     return AlignedImage(science, image.variance, image.valid)
 
 

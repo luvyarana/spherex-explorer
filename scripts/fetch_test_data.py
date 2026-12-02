@@ -9,6 +9,13 @@ Then set, for example::
 
     SPHEREX_SAMPLE_FITS=DIRECTORY/level2_2025W17_4B_0001_1D2_spx_l2b-v20-2025-240.fits
     SPHEREX_SAMPLE_FITS_2=DIRECTORY/level2_2025W17_4B_0001_2D2_spx_l2b-v20-2025-240.fits
+
+On macOS, uv's Python has no trusted root certificates, so IRSA fails with
+CERTIFICATE_VERIFY_FAILED. Export the system roots once and point Python at them::
+
+    security find-certificate -a -p \
+        /System/Library/Keychains/SystemRootCertificates.keychain > ~/.spherex-roots.pem
+    export SSL_CERT_FILE=~/.spherex-roots.pem
 """
 
 import hashlib
