@@ -46,17 +46,20 @@ from .association import (
     TangentPlane,
     TrackCandidate,
     chi_square,
-    fit_constant_velocity,
+    fit_track,
 )
 from .epoch_detections import ARCSEC_PER_RAD, EpochDetection
 from .motion import MotionEstimate, MotionRegime
 from .quality import bit_counts, flag_bits, reject_mask
 from .track_quality import assess_track
-from .wcs import celestial_wcs, sky_to_pixel
+from .wcs import celestial_wcs, observer_position_km, sky_to_pixel
 
-FORMAT_VERSION = "1.0"
+FORMAT_VERSION = "1.1"  # 1.1: missing epochs carry a near-miss detection
 #: a rate this close to either end of the window (as a fraction of that end)
 RATE_EDGE_FRACTION = 0.10
+#: a supplied detection at a missing epoch within this chi-square of the prediction
+#: is shown as a near miss (outside the association gate, but close); provisional
+NEAR_MISS_CHI2 = 100.0
 #: half-size of the pixel box inspected around a position (3 x 3)
 INSPECT_HALF_PIX = 1
 
@@ -79,6 +82,7 @@ class InputPlane:
     bits: Mapping[str, int]
     fits_uri: str | None = None
     sha256: str | None = None
+    observer_km: tuple[float, float, float] | None = None  # spacecraft, for parallax
 
 
 def input_plane(
@@ -99,7 +103,7 @@ def input_plane(
             bits = flag_bits(hdus["FLAGS"].header)
         return InputPlane(
             archive_id or path.name.removesuffix(".fits"), celestial_wcs(header), shape, flags,
-            bits or {}, str(path), sha256,
+            bits or {}, str(path), sha256, observer_position_km(header),
         )  # fmt: skip
 
 
@@ -166,7 +170,9 @@ class MissingEpoch:
     observation_time_utc: str | None  # None when the epoch's time was not supplied
     predicted: SkyPrediction | None
     inspection: PlaneInspection | None = None  # at the predicted pixel
-    reason: str | None = None  # off_image, masked or not_detected, when it can be told
+    # off_image, outside_gate, masked or not_detected, when it can be told
+    reason: str | None = None
+    nearest: DetectionEvidence | None = None  # closest supplied detection, if a near miss
 
 
 @dataclass(frozen=True)
@@ -199,12 +205,11 @@ class _Fit:
         detections = [m.detection for m in track.members]
         self.origin = detections[0]
         self.plane = TangentPlane(self.origin.ra_deg, self.origin.dec_deg)
-        self.p0, self.v, self.cov = fit_constant_velocity(self.plane, detections, self.origin)
+        self.fit = fit_track(self.plane, detections, self.origin)
 
-    def predict(self, t: Time) -> tuple[np.ndarray, np.ndarray]:
-        hours = (t - self.origin.observation_time).to_value("hour")
-        a = np.array([[1, 0, hours, 0], [0, 1, 0, hours]], dtype=float)
-        return a @ np.concatenate([self.p0, self.v]), a @ self.cov @ a.T
+    def predict(self, t: Time, observer_km=None) -> tuple[np.ndarray, np.ndarray]:
+        # without the observer position a fitted parallax term contributes nothing
+        return self.fit.predict(t, observer_km)
 
     def to_sky(self, xy: np.ndarray, cov: np.ndarray) -> SkyPrediction:
         v = self.plane.centre + (xy[0] * self.plane.east + xy[1] * self.plane.north) / (
@@ -216,7 +221,7 @@ class _Fit:
         return SkyPrediction(ra, dec, tuple(tuple(float(c) for c in row) for row in cov))
 
     def evidence(self, d: EpochDetection, chi2: float | None = None) -> DetectionEvidence:
-        predicted, predicted_cov = self.predict(d.observation_time)
+        predicted, predicted_cov = self.predict(d.observation_time, d.observer_km)
         residual = self.plane.xy(d) - predicted
         if chi2 is None:  # an alternative: its offset from the prediction
             chi2 = chi_square(residual, d.sky_covariance_arcsec2 + predicted_cov)
@@ -296,21 +301,34 @@ def build_review_packet(
     missing = []
     for archive_id in track.missing_epochs:
         t = epoch_times.get(archive_id)
-        predicted = None if t is None else fit.to_sky(*fit.predict(t))
-        inspection = reason = None
         plane = planes.get(archive_id)
+        # the plane's header gives the spacecraft position, so the prediction carries parallax
+        observer = None if plane is None else plane.observer_km
+        predicted = None if t is None else fit.to_sky(*fit.predict(t, observer))
+        inspection = reason = nearest = None
+        # a detection that was found but fell outside the gate must not read as "not detected"
+        near = [fit.evidence(d) for d in detections.values() if d.archive_id == archive_id]
+        near = [e for e in near if e.chi2 <= NEAR_MISS_CHI2]
+        if near:
+            nearest = annotate(min(near, key=lambda e: (e.chi2, e.key)))
         if predicted is not None and plane is not None:
             sky = SkyCoord(predicted.ra_deg, predicted.dec_deg, unit="deg")
             x, y = (float(v) for v in sky_to_pixel(plane.wcs, sky))
             inspection = inspect(plane, x, y)
             if not inspection.on_image:
                 reason = "off_image"
+            elif nearest is not None:
+                reason = "outside_gate"
             elif inspection.rejected:
                 reason = "masked"
             elif plane.flags is not None:
                 reason = "not_detected"
+        elif nearest is not None:
+            reason = "outside_gate"
         missing.append(
-            MissingEpoch(archive_id, None if t is None else _utc(t), predicted, inspection, reason)
+            MissingEpoch(
+                archive_id, None if t is None else _utc(t), predicted, inspection, reason, nearest
+            )
         )
 
     quality = assess_track(

@@ -92,6 +92,9 @@ class EpochDetection:
     ra_dec_corr: float
     flux_ujy: float
     flux_uncertainty_ujy: float
+    # spacecraft position (km, geocentric ICRS) at the exposure midpoint, for parallax;
+    # None when unknown. Not part of the identity or the stored record.
+    observer_km: tuple[float, float, float] | None = None
 
     @property
     def key(self) -> str:
@@ -127,11 +130,12 @@ class EpochDetection:
         }
 
 
-# Measured on DR1 D2 (Ophelia fields): ~95 isolated SNR 30-300 stars fitted
-# with the ePSF in two exposures scattered 0.18-0.28 arcsec per axis against
-# formal errors of 0.025 arcsec. Floors of 0.142-0.167 arcsec per detection
-# bring the median chi2 to its expected value, for pairs 2 min, 4 min and
-# 81 h apart alike. Provisional; recheck on other detectors.
+# Measured on DR1 (Ophelia fields): isolated SNR 30-300 stars fitted with the
+# ePSF in two exposures scatter well beyond their formal errors (~0.025 arcsec).
+# The floor per detection that brings the median chi2 to its expected value is
+# D1 0.115, D2 0.142-0.167, D3 0.148-0.169, D4 0.117, D5 0.118-0.124 and
+# D6 0.097-0.140 arcsec, so 0.17 covers every detector (generous for D1, D4,
+# D5; D3 and D6 rest on 26 and 18 stars). Provisional.
 ASTROMETRIC_FLOOR_ARCSEC = 0.17
 
 
@@ -147,6 +151,7 @@ def epoch_detection(
     flux_ujy: float,
     flux_uncertainty_ujy: float,
     floor_arcsec: float = ASTROMETRIC_FLOOR_ARCSEC,
+    observer_km: tuple[float, float, float] | None = None,
 ) -> EpochDetection:
     """Build a record: sky position and covariance from the native centroid.
 
@@ -179,6 +184,7 @@ def epoch_detection(
         ra_dec_corr=float(np.clip(corr, -1.0, 1.0)),
         flux_ujy=float(flux_ujy),
         flux_uncertainty_ujy=float(flux_uncertainty_ujy),
+        observer_km=None if observer_km is None else tuple(float(c) for c in observer_km),
     )
 
 

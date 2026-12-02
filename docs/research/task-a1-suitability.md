@@ -64,6 +64,22 @@ along the detector's wavelength direction by about one bandwidth, so no
 part of the shared area matches. This agrees with A19 and A20, which found
 2.6% bandpass overlap for the star at the centre.
 
+**Real DR1 M101 pair** (`0346_4D2` / `0584_2D2`, 448 h apart, both
+detector 2, l2b-v27/7.0.5), the check Sainy proposed in her A1 review:
+
+| Region | Sampled points | Usable in both | Passband compatible | Difference |
+| --- | ---: | ---: | ---: | --- |
+| Full shared sky (1.94 deg²) | 668 | 92.8% | 44.5% | refused, `passband_mismatch` |
+| Within 0.25° of the nucleus | 66 | 89.4% | 64.4% | refused |
+| Within 0.15° | 24 | 95.8% | 82.6% | refused |
+| Within 0.10° | 10 | 100% | 100% | **allowed** |
+
+Browse, measurement and direct tracking are allowed in every case. The
+region option does what it is for: a target cutout can be differenced where
+the full frame cannot. Within 0.1° there are too few isolated stars for the
+later gates (Task 16 findings), so this pair still yields no difference
+image.
+
 **Constructed pairs** cover each reason on its own, a 6-row pointing shift
 that keeps the passband, a 120-row shift that loses it everywhere, a cutout
 where two opposite wavelength maps meet, unknown detectors, and reading

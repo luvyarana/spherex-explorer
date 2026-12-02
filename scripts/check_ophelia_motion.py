@@ -13,7 +13,12 @@ from spherex_reduction.epoch_detections import epoch_detection
 from spherex_reduction.fits_reader import read_observation
 from spherex_reduction.motion import estimate_motion
 from spherex_reduction.source_photometry import measure_sources
-from spherex_reduction.wcs import celestial_wcs, observation_midpoint, sky_to_pixel
+from spherex_reduction.wcs import (
+    celestial_wcs,
+    observation_midpoint,
+    observer_position_km,
+    sky_to_pixel,
+)
 
 PREDICTIONS = {
     "2025W31_1A_0538_4": (37.702383, 12.115169),
@@ -44,6 +49,7 @@ def measure_epoch(path: Path):
         observation_time=observation_midpoint(header),
         flux_ujy=source.flux_ujy,
         flux_uncertainty_ujy=source.flux_uncertainty_ujy,
+        observer_km=observer_position_km(header),
     )
     return obsid, source.fit_flags, detection
 

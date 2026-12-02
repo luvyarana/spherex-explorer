@@ -21,6 +21,7 @@ from spherex_reduction.epoch_detections import EpochDetection
 from spherex_reduction.motion import MotionEstimate
 from spherex_reduction.review_evidence import (
     FORMAT_VERSION,
+    NEAR_MISS_CHI2,
     InputPlane,
     build_review_packet,
     input_plane,
@@ -333,3 +334,44 @@ def test_member_limits_apply_only_when_supplied():
     assert max(m.match_score for m in track.members) > 0.1
     assert "member_outliers" not in build_review_packet(track).flags
     assert "member_outliers" in build_review_packet(track, max_member_chi2=0.1).flags
+
+
+def test_a_detection_just_outside_the_gate_is_shown_not_hidden():
+    track, gone = _missing_scene()
+    times = {gone.archive_id: gone.observation_time}
+    truth = SkyCoord(gone.ra_deg, gone.dec_deg, unit="deg")
+    # 3 arcsec off with 0.5 arcsec errors: outside the gate, but plainly the object
+    miss = det(2, truth.directional_offset_by(0 * u.deg, 3 * u.arcsec), 2.0, x=7.0)
+    far = det(2, SkyCoord(10, -60, unit="deg"), 2.0, x=9.0)
+    clean = plane(gone.archive_id)
+
+    supplied = {d.key: d for d in (miss, far)}
+    packet = build_review_packet(
+        track, detections=supplied, epoch_times=times, planes={gone.archive_id: clean}
+    )
+    (m,) = packet.missing_epochs
+    assert m.reason == "outside_gate"
+    assert m.nearest.key == miss.key and GATE_CHI2 < m.nearest.chi2 <= NEAR_MISS_CHI2
+
+    (m,) = build_review_packet(track, detections={far.key: far}, epoch_times=times,
+                               planes={gone.archive_id: clean}).missing_epochs  # fmt: skip
+    assert m.reason == "not_detected" and m.nearest is None
+
+
+def test_a_missing_epoch_prediction_uses_the_planes_spacecraft_position():
+    from test_association import HOURS_TWO_VISITS, _orbit, _seen_from_orbit
+
+    seen = _seen_from_orbit(HOURS_TWO_VISITS)
+    gone = seen.pop(1)  # 4 minutes after the first exposure
+    stray = replace(gone, ra_deg=10.0, dec_deg=-60.0)  # keeps the epoch, far from the track
+    (track, *_) = associate(seen + [stray]).tracks
+    assert track.missing_epochs == (gone.archive_id,)
+    times = {gone.archive_id: gone.observation_time}
+    truth = SkyCoord(gone.ra_deg, gone.dec_deg, unit="deg")
+
+    with_observer = replace(plane(gone.archive_id), observer_km=_orbit(0.07))
+    without = plane(gone.archive_id)
+    near = build_review_packet(track, epoch_times=times, planes={gone.archive_id: with_observer})
+    far = build_review_packet(track, epoch_times=times, planes={gone.archive_id: without})
+    assert separation(near.missing_epochs[0].predicted, truth) < 0.3
+    assert separation(far.missing_epochs[0].predicted, truth) > 0.5  # parallax left out

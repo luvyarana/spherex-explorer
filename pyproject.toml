@@ -28,6 +28,7 @@ packages = ["workers/reduction/spherex_reduction"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra --strict-markers"
+pythonpath = [".", "workers/reduction"]
 
 [tool.ruff]
 line-length = 100

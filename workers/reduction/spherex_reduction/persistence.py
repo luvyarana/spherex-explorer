@@ -93,3 +93,36 @@ async def insert_comparison(
             ],
         )
     return job_id
+
+
+async def insert_artifact(
+    db: DatabaseConnection,
+    job_id: int,
+    artifact_type: str,
+    storage_uri: str,
+    *,
+    sha256: str | None = None,
+    observation_id: int | None = None,
+    plane_selector: str = "primary",
+) -> int:
+    """Record one file a job produced and return its artifact ID.
+
+    A difference or significance image belongs to the whole job, so it has no
+    ``observation_id``. The database checks the type list, the checksum format,
+    the plane format and that an observation was an input of the job.
+    """
+    return await db.fetchval(
+        """
+        INSERT INTO processing_artifact (
+            job_id, observation_id, plane_selector, artifact_type, storage_uri, sha256
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING artifact_id
+        """,
+        job_id,
+        observation_id,
+        plane_selector,
+        artifact_type,
+        storage_uri,
+        sha256,
+    )

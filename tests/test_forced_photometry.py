@@ -93,3 +93,90 @@ def test_gaussian_limit_coverage_under_independent_noise(measurement, true_flux)
         assert coverage == 1
     else:
         assert coverage == pytest.approx(limits[0].confidence, abs=0.01)
+
+
+def test_track_prediction_uses_midpoint_and_preserves_measurement_options(tmp_path, monkeypatch):
+    import numpy as np
+    from astropy.coordinates import SkyCoord
+    from astropy.io import fits
+
+    from spherex_reduction import forced_photometry as module
+
+    path = tmp_path / "epoch.fits"
+    image = fits.ImageHDU(np.zeros((5, 5)), name="IMAGE")
+    image.header["DATE-AVG"] = "2025-08-03T06:28:00.796"
+    image.header["TIMESYS"] = "UTC"
+    fits.HDUList([fits.PrimaryHDU(), image]).writeto(path)
+    position = SkyCoord(38, 12, unit="deg")
+    calls = []
+    sentinel = object()
+
+    def predict(time):
+        assert time.utc.isot == "2025-08-03T06:28:00.796"
+        return position
+
+    def measure(path_arg, position_arg, **kwargs):
+        calls.append((path_arg, position_arg, kwargs))
+        return sentinel
+
+    monkeypatch.setattr(module, "measure_fixed_position", measure)
+    result = module.measure_track_position(
+        path, predict, radius=2.5, annulus=(5, 9), limit_sigma=3, correct_epsf=True
+    )
+    assert result.measurement is sentinel
+    assert result.position is position
+    assert calls[0][2] == dict(radius=2.5, annulus=(5, 9), limit_sigma=3, correct_epsf=True)
+    with pytest.raises(module.ApertureError, match="scalar SkyCoord") as invalid:
+        module.measure_track_position(path, lambda time: None, radius=2.5, annulus=(5, 9))
+    assert invalid.value.reason is module.ApertureReason.INVALID_INPUT
+
+    from spherex_reduction.photometry import ApertureError, ApertureReason
+
+    for reason in ApertureReason:
+        failure = ApertureError(reason, "measurement refused")
+
+        def refuse(*args, error=failure, **kwargs):
+            raise error
+
+        monkeypatch.setattr(module, "measure_fixed_position", refuse)
+        with pytest.raises(ApertureError) as caught:
+            module.measure_track_position(path, predict, radius=2.5, annulus=(5, 9))
+        assert caught.value is failure
+
+
+def test_track_wrapper_recovers_signal_at_different_epoch_positions(science_frame):
+    import numpy as np
+    from astropy.io import fits
+    from astropy.time import Time
+
+    from spherex_reduction.forced_photometry import measure_track_position
+    from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
+
+    epochs = [("first", "2025-08-03T06:00:00", 12, 14), ("second", "2025-08-03T08:00:00", 20, 18)]
+    expected_positions = {}
+    frames = []
+    for name, midpoint, x, y in epochs:
+        frame = science_frame(name, midpoint=midpoint)
+        with fits.open(frame.path, mode="update") as hdus:
+            hdus["IMAGE"].data[:] = 5
+            hdus["IMAGE"].data[y, x] += 2
+            wcs = celestial_wcs(hdus["IMAGE"].header)
+            expected_positions[Time(midpoint).isot] = pixel_to_sky(wcs, x, y)
+        frames.append(frame)
+
+    results = [
+        measure_track_position(
+            frame.path,
+            lambda time: expected_positions[time.isot],
+            radius=2,
+            annulus=(4, 6),
+            limit_sigma=3,
+        )
+        for frame in frames
+    ]
+    area = (6 * u.arcsec).to_value(u.rad) ** 2 * u.sr
+    truth = (2 * u.MJy / u.sr * area).to_value(u.uJy)
+    for result in results:
+        assert result.measurement.aperture.flux_ujy == pytest.approx(truth, rel=1e-6)
+        assert np.isfinite(result.measurement.upper_limit.flux_ujy)
+    assert results[0].position.separation(results[1].position).arcsec > 40

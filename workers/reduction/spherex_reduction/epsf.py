@@ -25,5 +25,8 @@ def local_epsf(extension: fits.BinTableHDU, x: float, y: float) -> SampledEPSF:
         raise ValueError("No finite ePSF zone center is available.")
     row = rows[np.argmin(np.where(np.isfinite(distances), distances, np.inf))]
     oversampling = (extension.header["OVSMPY"], extension.header["OVSMPX"])
-    model = ImagePSF(row["EPSF"], oversampling=oversampling, x_0=x, y_0=y)
+    # DR1 tables sum to 1 on the oversampled grid; ImagePSF expects the sum to
+    # equal the oversampling product, so that flux=1 sums to 1 on native pixels.
+    data = np.asarray(row["EPSF"], dtype=float) * np.prod(oversampling)
+    model = ImagePSF(data, oversampling=oversampling, x_0=x, y_0=y)
     return SampledEPSF(model, int(row["BINX"]), int(row["BINY"]))
