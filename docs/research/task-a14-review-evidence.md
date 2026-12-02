@@ -79,8 +79,9 @@ blind search. The output is `docs/research/data/task-a14-ophelia-packet.json`.
 | Review flags | none |
 | Residuals | under 0.2″ per member |
 
-The fluxes need the ePSF normalization fix (PR #25); the JSON was built with
-it applied. Before the parallax term and the 0.17″ astrometric floor, the
+The fluxes rely on the ePSF normalization fix (PR #25, merged 2 Dec); rerun
+on `main` after the merge, the script reproduces the committed JSON exactly.
+Before the parallax term and the 0.17″ astrometric floor, the
 same detections split into separate two- and three-detection tracks.
 
 ## Limits
