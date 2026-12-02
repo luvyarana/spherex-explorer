@@ -10,8 +10,10 @@ npm run format:check  # Prettier, check only (npm run format fixes)
 npm run build       # production build into dist/
 ```
 
-The sky map queries `/v1/observations` on the same origin. Route that path
-to the configured API when serving the app. The map draws observation
+Start the Task 30 API with its observation search adapter on
+`http://127.0.0.1:8000` alongside `npm run dev`. Vite forwards
+`/v1` requests to that local server. In production, serve the app and
+route `/v1` to the configured API on the same origin. The map draws observation
 centres from the pages loaded so far. Load more to append the next page
 without clearing the current selection. Select a marker or use the result
 list to select an observation with the keyboard.
