@@ -46,7 +46,7 @@ from .association import (
     TangentPlane,
     TrackCandidate,
     chi_square,
-    fit_constant_velocity,
+    fit_track,
 )
 from .epoch_detections import ARCSEC_PER_RAD, EpochDetection
 from .motion import MotionEstimate, MotionRegime
@@ -204,12 +204,12 @@ class _Fit:
         detections = [m.detection for m in track.members]
         self.origin = detections[0]
         self.plane = TangentPlane(self.origin.ra_deg, self.origin.dec_deg)
-        self.p0, self.v, self.cov = fit_constant_velocity(self.plane, detections, self.origin)
+        self.fit = fit_track(self.plane, detections, self.origin)
 
-    def predict(self, t: Time) -> tuple[np.ndarray, np.ndarray]:
-        hours = (t - self.origin.observation_time).to_value("hour")
-        a = np.array([[1, 0, hours, 0], [0, 1, 0, hours]], dtype=float)
-        return a @ np.concatenate([self.p0, self.v]), a @ self.cov @ a.T
+    def predict(self, t: Time, observer_km=None) -> tuple[np.ndarray, np.ndarray]:
+        # a missing epoch's observer is not known here: without it, a fitted
+        # parallax term contributes nothing to that prediction
+        return self.fit.predict(t, observer_km)
 
     def to_sky(self, xy: np.ndarray, cov: np.ndarray) -> SkyPrediction:
         v = self.plane.centre + (xy[0] * self.plane.east + xy[1] * self.plane.north) / (
@@ -221,7 +221,7 @@ class _Fit:
         return SkyPrediction(ra, dec, tuple(tuple(float(c) for c in row) for row in cov))
 
     def evidence(self, d: EpochDetection, chi2: float | None = None) -> DetectionEvidence:
-        predicted, predicted_cov = self.predict(d.observation_time)
+        predicted, predicted_cov = self.predict(d.observation_time, d.observer_km)
         residual = self.plane.xy(d) - predicted
         if chi2 is None:  # an alternative: its offset from the prediction
             chi2 = chi_square(residual, d.sky_covariance_arcsec2 + predicted_cov)
