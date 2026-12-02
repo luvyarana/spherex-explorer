@@ -17,7 +17,8 @@ app = FastAPI(
 )
 
 
-@app.get("/health", tags=["Health"])
+@app.get("/health", tags=["Health"], deprecated=True)
+@app.get("/v1/health", tags=["Health"])
 async def health_check() -> dict:
-    """Return service health status."""
+    """Return API process health; dependency readiness is not yet implemented."""
     return {"status": "ok", "service": "spherex-explorer-api"}
