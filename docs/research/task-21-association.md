@@ -44,9 +44,42 @@ association works across RA 0/360 and over the poles.
 - Requiring only one stationary partner turned two crossing movers into
   "stars"; two partner epochs are now needed.
 
+## Spacecraft parallax (2 Dec)
+
+SPHEREx is in a low Earth orbit and moves about 1,900 km in 4 minutes. Seen
+from 3 AU, that shifts an asteroid by up to about 1″, so exposures taken
+minutes apart in one orbit do not lie on a straight line. On Ophelia the two
+August 3 exposures (4.3 minutes apart) sat 0.55″ off the line each, and one
+real detection was left out of the track.
+
+Each detection can now carry the spacecraft position at mid-exposure
+(`observer_km`, from the IMAGE header's `X_SC`, `Y_SC`, `Z_SC`, geocentric).
+When every member has it, the track model is
+
+p(t) = p0 + v t + w · π(observer),
+
+where π is the apparent shift per 1/AU seen from the spacecraft instead of
+the Earth's centre, and w is the inverse distance in 1/AU. w has a Gaussian
+prior centred on 0 with σ = 1 AU⁻¹ (`INVERSE_DISTANCE_PRIOR_SIGMA`,
+provisional): a two-member seed then widens its prediction by the plausible
+parallax, and three or more members fix w from the data. The prior stands in
+for the extra parameter, so dof stays 2n − 4. The same fit is used by
+association, Task 22 motion and the A14 packet.
+
+| Case | Result |
+| --- | --- |
+| Simulated mover at 2.5 AU, two pairs of exposures 4 min apart, 48 h apart, 0.05″ errors | One 4-member track, χ²/dof < 3, distance within 10%; without observer positions the line misfits (χ²/point > 20) |
+| Distant mover (10⁹ AU) | w consistent with 0 |
+| Ophelia, 4 DR1 D2 exposures (with the ePSF fix of PR #25) | One track with all 4, χ² 4.3 for 4 dof, 23.28″/h, distance 2.85 ± 0.68 AU, no review flags |
+
 ## Limits
 
-- Motion is a straight line in the tangent plane: fine over hours to a few
-  days. Curved (orbital) motion over long arcs is task 22.
+- Motion is a straight line in the tangent plane plus spacecraft parallax:
+  fine over hours to a few days. Curved (orbital) motion over long arcs is
+  task 22.
+- The inverse-distance prior suits the main belt and beyond; near-Earth
+  objects (w ≫ 1) need a wider prior.
+- A missing epoch's prediction in the A14 packet has no observer position,
+  so it omits the parallax term (up to ~1″ for the main belt).
 - Every pair of epochs is tried as a seed: fine for the tens of detections
   per field in fixtures; real fields will need a spatial index on the seeds.
