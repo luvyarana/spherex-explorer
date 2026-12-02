@@ -1,14 +1,176 @@
+import { useEffect, useRef, useState } from 'react'
+
+function validPosition(ra, dec) {
+  return (
+    Number.isFinite(ra) &&
+    ra >= 0 &&
+    ra < 360 &&
+    Number.isFinite(dec) &&
+    dec >= -90 &&
+    dec <= 90
+  )
+}
+
+function SkyMap({ observations, selected, onSelect }) {
+  const canvas = useRef(null)
+  const points = observations.map((row) => ({
+    id: row.observation_id,
+    x: 800 * (1 - row.ra_center_deg / 360),
+    y: 400 * ((90 - row.dec_center_deg) / 180),
+  }))
+  useEffect(() => {
+    const ctx = canvas.current.getContext('2d')
+    ctx.fillStyle = '#101c30'
+    ctx.fillRect(0, 0, 800, 400)
+    ctx.strokeStyle = '#344862'
+    for (let x = 0; x <= 800; x += 100) ctx.strokeRect(x, 0, 0, 400)
+    for (let y = 0; y <= 400; y += 100) ctx.strokeRect(0, y, 800, 0)
+    for (const point of points) {
+      ctx.beginPath()
+      ctx.fillStyle = point.id === selected ? '#ffdc9b' : '#79dce9'
+      ctx.arc(point.x, point.y, point.id === selected ? 7 : 4, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }, [points, selected])
+  return (
+    <canvas
+      ref={canvas}
+      width={800}
+      height={400}
+      aria-label="Observation centers on an ICRS sky map. Use the results list to select by keyboard."
+      onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect()
+        const x = ((event.clientX - rect.left) * 800) / rect.width
+        const y = ((event.clientY - rect.top) * 400) / rect.height
+        let nearest
+        let distance = 14
+        for (const point of points) {
+          const separation = Math.hypot(point.x - x, point.y - y)
+          if (separation < distance) {
+            nearest = point
+            distance = separation
+          }
+        }
+        if (nearest) onSelect(nearest.id)
+      }}
+    />
+  )
+}
+
 export default function App() {
+  const [observations, setObservations] = useState([])
+  const [selected, setSelected] = useState(null)
+  const [status, setStatus] = useState(
+    'Enter a sky region to find observations.',
+  )
+  const pending = useRef(null)
+  useEffect(() => () => pending.current?.abort(), [])
+
+  async function search(event) {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    const ra = Number(values.get('ra_deg'))
+    const dec = Number(values.get('dec_deg'))
+    const radius = Number(values.get('radius_deg'))
+    if (!validPosition(ra, dec) || !(radius > 0 && radius <= 180)) {
+      setStatus(
+        'Use RA from 0 to less than 360°, Dec from −90 to 90°, and radius above 0°.',
+      )
+      return
+    }
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    const query = new URLSearchParams({
+      ra_deg: ra,
+      dec_deg: dec,
+      radius_deg: radius,
+    })
+    setObservations([])
+    setSelected(null)
+    setStatus('Searching…')
+    try {
+      const response = await fetch(`/v1/observations?${query}`, {
+        signal: controller.signal,
+      })
+      if (!response.ok) throw new Error('Search unavailable')
+      const page = await response.json()
+      const rows = page.observations.filter((row) =>
+        validPosition(row.ra_center_deg, row.dec_center_deg),
+      )
+      if (controller.signal.aborted) return
+      setObservations(rows)
+      setStatus(
+        rows.length
+          ? `Showing ${rows.length} observations.`
+          : 'No observations found.',
+      )
+    } catch {
+      if (!controller.signal.aborted)
+        setStatus('Observation search is unavailable. Try again.')
+    }
+  }
+
   return (
     <main className="app">
       <h1>SPHEREx Explorer</h1>
-      <p>
-        Multi-epoch spectral exploration and moving-object tracking for NASA
-        SPHEREx observations.
-      </p>
-      <p className="note">
-        Frontend scaffold. Screens arrive with tracker tasks 32, 33, 34 and A8.
-      </p>
+      <form onSubmit={search}>
+        <label>
+          RA (°)
+          <input
+            name="ra_deg"
+            type="number"
+            min="0"
+            max="360"
+            step="any"
+            required
+          />
+        </label>
+        <label>
+          Dec (°)
+          <input
+            name="dec_deg"
+            type="number"
+            min="-90"
+            max="90"
+            step="any"
+            required
+          />
+        </label>
+        <label>
+          Radius (°)
+          <input
+            name="radius_deg"
+            type="number"
+            min="0"
+            max="180"
+            step="any"
+            required
+          />
+        </label>
+        <button type="submit">Search</button>
+      </form>
+      <p role="status">{status}</p>
+      <SkyMap
+        observations={observations}
+        selected={selected}
+        onSelect={setSelected}
+      />
+      <p className="note">RA decreases from left to right. North is up.</p>
+      {observations.length > 0 && (
+        <ul aria-label="Observation results">
+          {observations.map((row) => (
+            <li key={row.observation_id}>
+              <button
+                aria-pressed={selected === row.observation_id}
+                onClick={() => setSelected(row.observation_id)}
+              >
+                {row.archive_id}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </main>
   )
 }

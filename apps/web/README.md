@@ -9,3 +9,8 @@ npm run lint        # ESLint
 npm run format:check  # Prettier, check only (npm run format fixes)
 npm run build       # production build into dist/
 ```
+
+The sky map queries `/v1/observations` on the same origin. Route that path
+to the configured API when serving the app. The map draws observation
+centres from the first result page. Select a marker or use the result
+list to select an observation with the keyboard.

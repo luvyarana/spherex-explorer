@@ -24,3 +24,27 @@ body {
 .note {
   color: #9aa3b2;
 }
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+label {
+  display: grid;
+  gap: 4px;
+}
+
+input,
+button {
+  padding: 8px;
+  font: inherit;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
