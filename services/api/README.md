@@ -1,8 +1,13 @@
 # Task 30 API service
 
 This service is in development. The request models in `contracts.py` cover
-ordered comparison inputs and standalone measurement targets. Submission,
-lookup, authorization and persistence routes are not yet connected.
+ordered comparison inputs and standalone measurement targets. POST comparison
+and measurement routes validate requests and call an injected submission
+service. Without that service they return 503. The service must authorize
+the caller and commit the job before returning its UUID; HTTP 202 includes
+that ID and its status URL. The current tests use a test backend, not a real
+database transaction. Production authorization, persistence, dispatch and
+the job-status URL handler are not yet connected.
 
 The API dependencies are separate from the locked scientific environment:
 
@@ -15,6 +20,7 @@ Use Python 3.12 for the project environment. The initial local HTTP checks
 were run on Python 3.14; Python 3.12 CI coverage remains to be connected.
 The requirements pin direct dependencies, not a complete transitive lock.
 API tests skip when their optional service dependencies are absent.
+Run `tests/test_api_submissions.py` as well to verify submission routing.
 
 `create_app(probes=...)` accepts asynchronous boolean probes for PostgreSQL,
 Redis and a recent worker heartbeat. All must return `True` for
