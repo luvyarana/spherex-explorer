@@ -6,8 +6,11 @@ and measurement routes validate requests and call an injected submission
 service. Without that service they return 503. The service must authorize
 the caller and commit the job before returning its UUID; HTTP 202 includes
 that ID and its status URL. The current tests use a test backend, not a real
-database transaction. Production authorization, persistence, dispatch and
-the job-status URL handler are not yet connected.
+database transaction. `GET /v1/jobs/{job_id}` uses an injected `job_status` service to return job
+state, stage, reason code, retryability and output source or track IDs. The
+service must enforce access before returning any job data. The route returns
+503 until a service is configured. Production authorization, persistence
+and dispatch still need adapters.
 
 The API dependencies are separate from the locked scientific environment:
 
