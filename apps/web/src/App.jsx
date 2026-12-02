@@ -107,6 +107,17 @@ export default function App() {
   const pending = useRef(null)
   useEffect(() => () => pending.current?.abort(), [])
 
+  function resetSearch() {
+    pending.current?.abort()
+    setLoading(false)
+    setFormError('')
+    setObservations([])
+    setSelected(null)
+    setSearchCentre(null)
+    setNextPage(null)
+    setStatus('Enter a sky region to find observations.')
+  }
+
   async function search(event) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
@@ -199,7 +210,11 @@ export default function App() {
   return (
     <main className="app">
       <h1>SPHEREx Explorer</h1>
-      <form onSubmit={search} onChange={() => setFormError('')}>
+      <form
+        onSubmit={search}
+        onReset={resetSearch}
+        onChange={() => setFormError('')}
+      >
         <label>
           RA (°)
           <input
@@ -250,6 +265,7 @@ export default function App() {
           <input name="product" maxLength={64} />
         </label>
         <button type="submit">Search</button>
+        <button type="reset">Clear search</button>
       </form>
       {formError && <p role="alert">{formError}</p>}
       <p role="status">{status}</p>
