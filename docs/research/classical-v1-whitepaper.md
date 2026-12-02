@@ -34,7 +34,10 @@ target without resolving both sources.
 
 [Task 21 association](task-21-association.md) links epoch detections and
 fits apparent motion in a tangent plane. Where spacecraft positions are
-available, the model includes observer parallax. The current association
+available, the model includes observer parallax. Each detection's position
+uncertainty includes a 0.17″ astrometric floor in quadrature, measured
+from repeated star positions on all six detectors
+([A12 findings](task-a12-epoch-detections.md)). The current association
 code flags a track as high confidence when a member pair clears the rate
 floor after subtracting four times its largest principal-axis rate
 uncertainty. Weaker tracks remain available for review.
@@ -50,12 +53,27 @@ Apparent motion alone does not identify a solar-system object.
 ## Difference imaging
 
 Subtraction requires compatible inputs, successful alignment, and suitable
-PSF and background matching. Significance also depends on calibrated
-residual uncertainty. The [Task 16 findings](task-16-difference-noise.md)
-require at least 1,000 blank pixels, an absolute median standardized
-residual of at most 0.10, and robust scatter from 0.8 to 1.25. These are
-provisional limits. The report also records aperture noise correlations
-introduced by matching, which matter when combining neighbouring pixels.
+PSF and background matching. SPHEREx stars are about one pixel wide, so two
+exposures sample each star at a different sub-pixel position, and no
+matching kernel can remove that difference after resampling. The
+[Task 14 findings](task-14-psf-matching.md) therefore fit a pixel kernel with
+every star weighted equally and add two model-error terms to the variance: a
+position jitter σ_m (at most 0.40 px) and a profile error f at star peaks
+(at most 0.25 of the peak). Held-out stars must then agree, in every image
+quadrant and at their peaks. The [Task 16 findings](task-16-difference-noise.md)
+carry these terms into the difference variance and require at least 1,000
+blank pixels, an absolute median standardized residual of at most 0.10, and
+robust scatter from 0.8 to 1.25. [Task 17](task-17-thresholding.md) checks
+the blank-sky tails at 3σ and 4σ before releasing a significance mask at the
+versioned 5σ threshold `t17-v1`. All of these limits are provisional.
+
+The December M101 revisit pair 8 h apart passes every gate at 300, 400 and
+600 px boxes (σ_m 0.19–0.21 px, f 0.13–0.18), and its 5σ masks hold 0, 1
+and 2 pixels, none on stars. The pair 94 h apart is refused at 400 px: its
+held-out star peaks scatter beyond the limit. On a star's peak a real change
+must be about 0.75 × that peak to reach 5σ; away from stars sensitivity is
+unchanged. The report also records aperture noise correlations introduced
+by matching, which matter when combining neighbouring pixels.
 
 ## Reproducing the evidence
 
@@ -68,9 +86,9 @@ errors and Wilson confidence intervals.
 
 Before release, rerun the designated scientific checks on the release
 revision and record the exact input IDs, hashes, configuration, and outputs.
-The current evidence leaves blind real-field track purity, stable-star
-variability calibration, and the conditions under which real difference
-significance passes its gates open.
+The current evidence leaves blind real-field track purity and stable-star
+variability calibration open. Real difference significance is validated on
+one pair, with reduced sensitivity on stars.
 
 ## Release validation checklist
 
@@ -83,7 +101,7 @@ Record any skipped case with its reason.
 | FITS input and masks | The extension shapes, flags and usable-pixel counts for the pinned inputs | Investigate reader or masking changes before using that product. |
 | Direct detection | Task 20's recovery counts and trial denominators by SNR, threshold and companion condition | Review any change from the pinned reference configuration. |
 | Short-arc motion | A15's recovery and rate error by SNR, span and displacement, with stationary controls | Keep two-epoch fits provisional and review weaker candidates. |
-| Difference significance | Pair suitability, alignment and PSF matching outcomes, then blank-sky residual statistics | Keep significance disabled when a prerequisite or the Task 16 noise gate fails. |
+| Difference significance | Pair suitability, alignment and PSF matching outcomes (σ_m, f, held-out χ² and peak scatter), blank-sky residual statistics, then the Task 17 tail counts | Keep significance disabled when a prerequisite, the Task 16 noise gate or the Task 17 tail check fails. |
 | Light curves and variability | A20 compatibility reasons plus A22 rejection counts and sampling intervals | Compare within compatible passbands. Record stable-star calibration as pending until suitable observations are available. |
 
 Task 36 records the release run and its results. The studies linked here
