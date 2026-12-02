@@ -1,6 +1,10 @@
 """Regression tests for Task 37 benchmark metric calculations."""
 
-from scripts.benchmark_classical_v1 import (
+import pytest
+
+pytest.importorskip("fastapi")  # the benchmark script imports the API, an optional dependency
+
+from scripts.benchmark_classical_v1 import (  # noqa: E402
     percentile,
     ru_maxrss_to_mb,
     summarize_api_endpoint,
