@@ -385,3 +385,56 @@ def test_a_distant_object_gets_no_parallax():
     plane = TangentPlane(far[0].ra_deg, far[0].dec_deg)
     fit = fit_track(plane, far, far[0])
     assert abs(fit.inverse_distance_au) < 3 * np.sqrt(fit.cov[4, 4])
+
+
+# --- seed significance (4 sigma confidence tier) ----------------------------------------
+
+
+def test_a_pair_clears_the_rate_floor_only_when_its_motion_is_well_beyond_noise():
+    from spherex_reduction.association import clears_rate_floor
+
+    start = det(0, 150.0, 30.0, 0.0)
+    noise = CENTRE.directional_offset_by(90 * u.deg, 2.4 * u.arcsec)
+    clear = CENTRE.directional_offset_by(90 * u.deg, 10.0 * u.arcsec)
+    window = RateWindow()
+    # 2.4 arcsec in 2 h with 0.5 arcsec errors: 1.2 arcsec/h, sigma 0.35: under 4 sigma
+    assert not clears_rate_floor(start, det(1, noise.ra.deg, noise.dec.deg, 2.0), window)
+    assert clears_rate_floor(start, det(1, clear.ra.deg, clear.dec.deg, 2.0), window)
+    assert not clears_rate_floor(start, det(1, 150.0, 30.0, 0.0, x=1), window)  # same time
+
+
+def test_a_slow_mover_is_kept_but_flagged_for_review():
+    # 1.6 arcsec/h over 2 h: 3.2 arcsec apart, so not stationary (limit 2.4 arcsec),
+    # but 1.6 - 4 x 0.35 = 0.19 arcsec/h is under the 0.5 arcsec/h floor
+    slow = mover(CENTRE, 1.6, 90.0, [0.0, 2.0])
+    fast = mover(CENTRE.directional_offset_by(0 * u.deg, 600 * u.arcsec), 20.0, 60.0,
+                 [0.0, 2.0], x=50)  # fmt: skip
+    tracks = associate(slow + fast).tracks
+    by_rate = {round(t.rate_arcsec_per_hour, 1): t for t in tracks}
+    assert set(by_rate) == {1.6, 20.0}
+    assert not by_rate[1.6].high_confidence and by_rate[20.0].high_confidence
+    assert TrackQualityFlag.LOW_SEED_SIGNIFICANCE in assess_track(by_rate[1.6]).flags
+    assert TrackQualityFlag.LOW_SEED_SIGNIFICANCE not in assess_track(by_rate[20.0]).flags
+
+
+def test_four_sigma_removes_almost_all_false_tracks_in_stationary_controls():
+    # Sainy's A15 control: 4 stationary sources, 3 epochs over 2 h, SNR 10 errors
+    rng = np.random.default_rng(15)
+    sigma = 0.744
+    false_fields = confident_fields = 0
+    for _ in range(600):
+        detections = []
+        for k in range(4):
+            truth = CENTRE.directional_offset_by((45 + 90 * k) * u.deg, (5000 + 100 * k) * u.arcsec)
+            for epoch, h in enumerate((0.0, 1.0, 2.0)):
+                p = truth.spherical_offsets_by(*(rng.normal(0, sigma, 2) * u.arcsec))
+                d = det(epoch, p.ra.deg, p.dec.deg, h, x=10 * k)
+                detections.append(
+                    EpochDetection(**{**d.__dict__, "sigma_ra_arcsec": sigma,
+                                      "sigma_dec_arcsec": sigma})
+                )  # fmt: skip
+        tracks = associate(detections).tracks
+        false_fields += bool(tracks)
+        confident_fields += any(t.high_confidence for t in tracks)
+    assert false_fields >= 8  # about 3% of fields, as in A15
+    assert confident_fields <= max(1, false_fields // 8)
