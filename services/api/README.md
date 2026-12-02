@@ -114,3 +114,10 @@ rationale. The injected `review_service` derives the reviewer identity
 from verified credentials, checks access to the track and commits the
 review before returning its public ID and timestamp. The route responds
 with HTTP 201 after that service succeeds.
+
+Use `PostgresCandidateReview(pool.acquire, authorize_review)` as the review
+service. The callback verifies credentials and track access on the supplied
+connection. It returns the verified reviewer identity, returns `None` for
+a concealed or missing track, or raises an HTTP authentication error.
+The write appends the review and sets the track state to accepted, rejected
+or under review in one transaction.
