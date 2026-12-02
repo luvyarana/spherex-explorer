@@ -228,14 +228,19 @@ Across 24 h stationary controls, the false-field counts changed from 15 to 2
 at SNR 6, 0 to 0 at SNR 10, and 1 to 1 at SNR 20; all 84 h counts remained
 zero. These four-source controls are too small to establish a real-field false
 candidate rate. The diagnostic supports testing the rule in Task 21, but does
-not establish a final sensitivity or acceptance threshold.
+not establish a final sensitivity or acceptance threshold. The agreed recommendation
+is a 4σ high-confidence tier, with candidates below the bound retained as
+provisional or review-only. The table above reports the historical 3σ diagnostic.
 
 ## Real-data feasibility
 
 The existing Task 22 report (`docs/research/task-22-motion.md`, “Ophelia
 full-frame diagnostic”) records that a prediction-seeded check on two full DR1
 D2 images had ePSF measurements rejected for Photutils fit flags (1 and 8,
-with a convergence warning on the latter). A separate direct-detection check
+with a convergence warning on the latter, observation `0552_1`). The ePSF
+normalization correction in PR #25 is pending on main. The historical fit
+results are retained, and flag 0 for `0552_1` has not been independently
+verified. A separate direct-detection check
 below now recovers a prediction-seeded, two-epoch track without the ePSF fit.
 It does not replace a blind real-object search or provide calibrated
 positional uncertainty.
@@ -314,7 +319,7 @@ From the repository root, run:
 
 ```sh
 PYTHONPATH=workers/reduction python scripts/validate_motion_sensitivity.py \
-  docs/research/data/task-a15-motion-sensitivity.csv
+  docs/research/data/task-a15-motion-sensitivity.csv --trials 200 --control-trials 1000
 ```
 
 The default run uses the seed and trial counts above. Smaller `--trials` and
@@ -325,7 +330,8 @@ product:
 
 ```sh
 PYTHONPATH=workers/reduction python scripts/validate_motion_image_injections.py \
-  /path/to/level2_product.fits docs/research/data/task-a15-real-image-injections.csv
+  /path/to/0552_1D2.fits docs/research/data/task-a15-real-image-injections.csv \
+  --trials 50 --seed 15016
 ```
 
 Run the independent-background, two-epoch injection check with both Ophelia
@@ -334,5 +340,5 @@ products:
 ```sh
 PYTHONPATH=workers/reduction python -m scripts.validate_motion_independent_images \
   /path/to/0538_4D2.fits /path/to/0552_1D2.fits \
-  docs/research/data/task-a15-independent-image-injections.csv
+  docs/research/data/task-a15-independent-image-injections.csv --trials 200 --seed 15017
 ```
