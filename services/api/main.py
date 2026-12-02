@@ -5,10 +5,17 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Annotated, Protocol
 from uuid import UUID
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 
-from services.api.contracts import AcceptedJob, ComparisonRequest, JobStatus, MeasurementRequest
+from services.api.contracts import (
+    AcceptedJob,
+    ComparisonRequest,
+    JobStatus,
+    MeasurementRequest,
+    SourcePage,
+    SourceQuery,
+)
 
 COMPONENTS = ("postgresql", "redis", "worker")
 Probe = Callable[[], Awaitable[bool]]
@@ -40,11 +47,18 @@ class JobStatusService(Protocol):
     async def get_status(self, job_id: UUID, authorization: str | None) -> JobStatus | None: ...
 
 
+class SourceSearchService(Protocol):
+    """Return only sources visible to the caller, including anonymous browsing."""
+
+    async def search(self, query: SourceQuery, authorization: str | None) -> SourcePage: ...
+
+
 def create_app(
     probes: Mapping[str, Probe] | None = None,
     *,
     submissions: SubmissionService | None = None,
     job_status: JobStatusService | None = None,
+    source_search: SourceSearchService | None = None,
 ) -> FastAPI:
     """Build an API; probes verify connectivity and a recent worker heartbeat."""
     checks = dict(probes or {})
@@ -94,6 +108,19 @@ def create_app(
         if status.job_id != job_id:
             raise HTTPException(500, detail={"code": "JOB_STATUS_MISMATCH"})
         return status
+
+    @app.get(
+        "/v1/sources",
+        response_model=SourcePage,
+        responses={503: {"description": "Source search service unavailable"}},
+    )
+    async def search_sources(
+        query: Annotated[SourceQuery, Query()],
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> SourcePage:
+        if source_search is None:
+            raise HTTPException(503, detail={"code": "SOURCE_SEARCH_UNAVAILABLE"})
+        return await source_search.search(query, authorization)
 
     @app.get("/health", tags=["Health"], deprecated=True)
     async def health_check() -> dict:

@@ -43,3 +43,9 @@ radius) are provisional resource limits requiring workflow review. They do
 not establish science eligibility. Only the audited `primary` plane selector
 is currently accepted. IDs are UUIDs, and measurement requests must specify
 exactly one fixed source, track or sky position.
+
+`GET /v1/sources` accepts a sky cone (`ra_deg`, `dec_deg`, `radius_deg`),
+an optional `observation_id` and pagination (`limit`, `offset`). The cone
+parameters must be supplied together. The injected `source_search` service
+must apply visibility rules and a stable ordering before pagination. The
+HTTP route returns public source UUIDs and sky coordinates.

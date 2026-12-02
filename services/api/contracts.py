@@ -75,3 +75,30 @@ class JobStatus(Contract):
     retryable: bool = False
     output_source_ids: list[UUID] = Field(default_factory=list)
     output_track_ids: list[UUID] = Field(default_factory=list)
+
+
+class SourceQuery(Contract):
+    ra_deg: FiniteRA | None = None
+    dec_deg: FiniteDec | None = None
+    radius_deg: float | None = Field(default=None, gt=0, le=180, allow_inf_nan=False)
+    observation_id: UUID | None = None
+    limit: int = Field(default=50, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def validate_cone(self):
+        fields = (self.ra_deg, self.dec_deg, self.radius_deg)
+        if any(value is not None for value in fields) and any(value is None for value in fields):
+            raise ValueError("Supply right ascension, declination and radius together.")
+        return self
+
+
+class SourceSummary(Contract):
+    source_id: UUID
+    ra_deg: FiniteRA
+    dec_deg: FiniteDec
+
+
+class SourcePage(Contract):
+    sources: list[SourceSummary]
+    next_offset: int | None = Field(default=None, ge=0)
