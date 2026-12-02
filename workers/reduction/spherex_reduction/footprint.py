@@ -177,6 +177,22 @@ class Footprint:
             inside[near] = np.any((s1 >= tol) & (s2 >= tol) & (s3 >= tol), axis=1)
         return inside.reshape(shape)
 
+    def reaches(self, ra_deg: float, dec_deg: float, radius_deg: float) -> bool:
+        """True if any part of the footprint lies within ``radius_deg`` of the position."""
+        if bool(self.contains(ra_deg, dec_deg)):
+            return True
+        p = unit_vectors(ra_deg, dec_deg)
+        a = self.vertices
+        b = np.roll(a, -1, axis=0)
+        n = _normalize(np.cross(a, b))  # pole of each edge's great circle
+        h = p @ n.T  # sine of the distance to each great circle
+        foot = _normalize(p[None, :] - h[:, None] * n)
+        # the closest point of the circle lies on the edge when it is between a and b
+        on_edge = (_triple(a, foot, n) >= 0) & (_triple(foot, b, n) >= 0)
+        to_ends = np.minimum(np.arccos(np.clip(a @ p, -1, 1)), np.arccos(np.clip(b @ p, -1, 1)))
+        distance = np.where(on_edge, np.arcsin(np.clip(np.abs(h), 0, 1)), to_ends)
+        return bool(np.degrees(distance.min()) <= radius_deg)
+
 
 def footprint_from_wcs(
     wcs: WCS, shape: tuple[int, int], samples_per_edge: int = SAMPLES_PER_EDGE
