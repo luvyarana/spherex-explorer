@@ -172,9 +172,12 @@ export default function App() {
     setLoading(true)
     const more = query.has('offset')
     setStatus(more ? 'Loading more observations…' : 'Searching…')
+    const request = new AbortController()
+    const timeout = setTimeout(() => request.abort(), 15000)
+    const signal = AbortSignal.any([controller.signal, request.signal])
     try {
       const response = await fetch(`/v1/observations?${query}`, {
-        signal: controller.signal,
+        signal,
       })
       if (!response.ok) throw new Error('Search unavailable')
       const page = await response.json()
@@ -182,6 +185,7 @@ export default function App() {
         validPosition(row.ra_center_deg, row.dec_center_deg),
       )
       if (controller.signal.aborted) return
+      signal.throwIfAborted()
       const byId = new Map(previousRows.map((row) => [row.observation_id, row]))
       for (const row of rows) byId.set(row.observation_id, row)
       const combined = [...byId.values()]
@@ -209,6 +213,7 @@ export default function App() {
         )
       }
     } finally {
+      clearTimeout(timeout)
       if (!controller.signal.aborted) setLoading(false)
     }
   }
