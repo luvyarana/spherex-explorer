@@ -28,6 +28,13 @@ observation adapter and PostgreSQL 17. A D2 cone crossing RA 0° returned the
 two allowed seeded observations and excluded a third outside the test access
 scope. Keyboard selection displayed the selected row's product and capability.
 
+The source explorer reads the spectrum and light curve routes under
+`/v1/sources/{source_id}`. A browser fixture check displayed signed flux,
+uncertainty, a D2 passband panel and an upper limit. The downloaded light
+curve CSV preserved the fixture's signed flux, uncertainty, passband and
+upper-limit value. Persisted source measurements require the Task 30 data
+service.
+
 The candidate track viewer reads `/v1/tracks/{track_id}`. A browser fixture
 check showed provisional motion, signed rates, an alternate position and a
 missing detection. A subsequent 404 preserved the previous track. A live

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import SourceExplorer from './SourceExplorer.jsx'
 import TrackView from './TrackView.jsx'
 
 function validPosition(ra, dec) {
@@ -414,6 +415,7 @@ export default function App() {
           Load more observations
         </button>
       )}
+      <SourceExplorer />
       <TrackView track={track} setTrack={setTrack} />
     </main>
   )
