@@ -9,10 +9,13 @@ on blank sky before any significance is released.
 
 ## Method
 
-1. **Variance.** var(D) = var(B′) + k² var(A′) + (A′ − sky)² σ_k², where A′
-   and B′ are the matched inputs from Task 14 (a smoothed input's variance
-   was already convolved with the squared kernel) and σ_k is the flux-scale
-   uncertainty. Only light above the sky carries k's error: c is fitted
+1. **Variance.** var(D) = var(B′) + k² var(A′) + (A′ − sky)² σ_k² + model
+   error, where A′ and B′ are the matched inputs from Task 14 (a smoothed
+   input's variance was already convolved with the squared kernel), σ_k is
+   the flux-scale uncertainty, and the model error is Task 14's position
+   jitter σ_m: σ_m² |∇(kA′)|² + σ_m⁴ [(tr H)²/4 + ‖H‖²/2]. It accounts for
+   the sub-pixel sampling difference that no kernel removes from
+   undersampled stars. Only light above the sky carries k's error: c is fitted
    after k as the median of B′ − kA′, so the sky level cancels. Counting the
    sky would, on a DR1 frame with sky 0.40 MJy/sr and σ_k = 3%, overstate
    the noise enough to shrink blank-sky Z to 0.93. The error of the
@@ -49,67 +52,35 @@ k = 1.1, c = 0.05, known noise):
 
 | Check | Result |
 | --- | --- |
-| Blank pixels | 79,840 |
-| Median Z / robust scatter | −0.011 / 0.986: **open** |
-| New source | Z > 20 |
-| Aperture-sum scatter | 1.36 over 200 apertures (pixels 0.99): the kernel's correlated noise |
+| Blank pixels | 78,635 |
+| Median Z / robust scatter | −0.004 / 0.984: **open** |
+| New source | Z = 34 |
+| Aperture-sum scatter | 1.21 over 200 apertures (pixels 0.98): the kernel's correlated noise |
 | Matched variances understated ×0.4 | refused, `scatter_out_of_range` |
 | A 0.3σ background left in D | refused, `offset_too_large` |
 | Only a 20 × 20 px corner valid | refused, `too_little_blank_sky` |
 | FITS artifact | round-trips D, variance, mask and provenance |
 
-**Real data: no pair reaches Task 16 yet.** The DR1 M101 pair (`0346_4` /
-`0584_2`, detector 2, l2b-v27/7.0.5) was run through the whole chain on
-cutouts around the nucleus:
+**Real data: the first SPHEREx difference that qualifies (2 Dec).** The
+December M101 revisits (DR1 l2b-v27, detector 2), after Task 14's pixel
+kernel and model-error term:
 
-| Box | A1 passband match | A11 stars (train + held out) | Task 14 | Task 15 |
-| --- | ---: | --- | --- | --- |
-| 120 px | 82% | 1 + 1 | too few stars | refused, `suitability:passband_mismatch` |
-| 200 px | 68% | 5 + 5 | too few stars | refused, same |
-| 300 px | 53% | 10 + 9 | too few stars | refused, same |
-| 500 px | 45% | 23 + 22, residuals too large | χ² 6.2, k = 0.954 | refused, same |
-
-Where the passbands match (within about 0.1° of the nucleus, A1) there are
-too few isolated stars to check alignment and PSF matching; where there are
-enough stars, the passbands differ. The l2b-v20 pair is refused for the
-same reason, and the five Ophelia exposures never repeat a passband at one
-sky position.
-
-**Searching all 52 DR1 detector-2 images of M101** (May and December 2025,
-headers only) for pairs whose passbands match over a whole region:
-
-- May against December pairs match at the nucleus (97.8% band overlap for
-  `0176_4` / `0650_3`) but the second pass is rotated by about 180°, so
-  the wavelength maps run opposite ways and only a strip matches (15% of a
-  120 px box, 4% of 800 px). A1 refuses, as it should.
-- Two December revisits with nearly the same pointing match over 100% of a
-  0.25° region: `0223_1` / `0306_1` (8 h apart, M101 on the same pixel) and
-  `0005_1` / `0129_1` (94 h). **A1 allows differencing** on boxes up to
-  600 px (8 h) and 400 px (94 h). The next gates close:
-
-| Pair | Box | A11 held-out RMS (limit 0.10 px) | Task 14 |
+| Pair, box | σ_m (Task 14) | Blank pixels | Median Z / robust scatter |
 | --- | --- | --- | --- |
-| 8 h | 250–600 px | 0.11–0.14 px, offset ~0.02 px | FWHM 1.18 / 1.49 px, χ² 5.7–7.6 |
-| 94 h | 300–600 px | 0.15–0.24 px | χ² 4.9–6.7 |
+| 8 h, 300 px | 0.235 px | 10,867 | 0.070 / 0.969: **open** |
+| 8 h, 400 px | 0.244 px | 39,385 | 0.054 / 0.961: **open** |
+| 8 h, 600 px | 0.210 px | 76,990 | −0.015 / 0.966: **open** |
+| 94 h, 400 px | 0.194 px | 27,745 | 0.064 / 0.986: **open** |
 
-Two causes are likely, both in the method rather than the data:
-
-1. **A11's limit is at the noise of its own centroids.** The refined offset
-   is only ~0.02 px, but two Gaussian centroids per undersampled star
-   scatter about 0.1 px, so a 0.10 px held-out RMS is barely reachable.
-2. **Task 13's bilinear resampling widens the target.** In the 8 h pair the
-   nucleus sits on the same pixel in both images, yet the target's stars
-   come out 25% wider: bilinear interpolation smooths an undersampled star,
-   and only the target is resampled. Task 14 then sees a PSF mismatch that
-   its Gaussian model (a recorded shortcut) cannot remove.
-
-So a real difference is one method change away (A11 centroids or limit,
-and a resampling that does not widen undersampled stars), not a data
-problem.
+How it got here: the May/December pairs fail A1 (opposite wavelength
+maps), the earlier DR1 pair `0346_4`/`0584_2` either fails A1 or has too
+few stars, and the December revisits first failed A11 (fixed by its robust
+scatter) and then Task 14 (fixed by the model-error term).
 
 ## Limits
 
-- The variance qualification is shown on constructed images only.
+- Blank sky qualifies on real data, but near stars the variance leans on
+  Task 14's model-error term, which is fitted, not measured independently.
 - The aperture-sum ratio is a single number for the whole image; a full
   covariance model (the kernel's autocorrelation) would give it for any
   aperture.
