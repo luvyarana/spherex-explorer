@@ -308,3 +308,133 @@ def test_pair_prefilter_changes_no_result(monkeypatch):
         monkeypatch.undo()
         assert fast == slow
         assert len(fast.tracks) >= 3
+
+
+# --- spacecraft parallax ---------------------------------------------------------------
+
+ORBIT_KM = 7000.0  # radius of a low circular orbit
+ORBIT_HOURS = 98.0 / 60.0
+
+
+def _orbit(hours: float) -> tuple[float, float, float]:
+    """A polar circular orbit, geocentric km."""
+    phase = 2 * np.pi * hours / ORBIT_HOURS
+    return (ORBIT_KM * np.cos(phase), 0.0, ORBIT_KM * np.sin(phase))
+
+
+def _seen_from_orbit(hours_list, distance_au=2.5, rate=23.0, pa=75.0, sigma=0.05):
+    """A mover's apparent positions, shifted by parallax as seen from the orbit."""
+    from spherex_reduction.association import TangentPlane, parallax_shift
+
+    plane = TangentPlane(CENTRE.ra.deg, CENTRE.dec.deg)
+    rng = np.random.default_rng(3)
+    out = []
+    for i, h in enumerate(hours_list):
+        geocentric = CENTRE.directional_offset_by(pa * u.deg, rate * h * u.arcsec)
+        east, north = parallax_shift(plane, _orbit(h)) / distance_au + rng.normal(0, sigma, 2)
+        seen = geocentric.spherical_offsets_by(east * u.arcsec, north * u.arcsec)
+        out.append(
+            EpochDetection(
+                archive_id=f"level2_par_e{i}", plane_selector="IMAGE", x_pixel=float(i),
+                y_pixel=0.0, pixel_covariance=(0.01, 0.0, 0.01),
+                observation_time=T0 + h * u.hour, ra_deg=float(seen.ra.deg),
+                dec_deg=float(seen.dec.deg), sigma_ra_arcsec=sigma, sigma_dec_arcsec=sigma,
+                ra_dec_corr=0.0, flux_ujy=100.0, flux_uncertainty_ujy=5.0,
+                observer_km=_orbit(h),
+            )
+        )  # fmt: skip
+    return out
+
+
+HOURS_TWO_VISITS = [0.0, 0.07, 48.0, 48.07]  # two exposures 4 minutes apart, twice
+
+
+def test_parallax_from_the_orbit_links_all_epochs_and_recovers_the_distance():
+    from spherex_reduction.association import TangentPlane, fit_track
+
+    detections = _seen_from_orbit(HOURS_TWO_VISITS)
+    (track, *_) = associate(detections).tracks
+    assert len(track.members) == 4
+    assert track.dof == 4 and track.chi2 / track.dof < 3
+    plane = TangentPlane(detections[0].ra_deg, detections[0].dec_deg)
+    fit = fit_track(plane, detections, detections[0])
+    assert 1 / fit.inverse_distance_au == pytest.approx(2.5, rel=0.1)
+    assert float(np.hypot(*fit.v)) == pytest.approx(23.0, rel=0.001)
+
+
+def test_without_observer_positions_the_same_mover_does_not_fit_a_line():
+    from dataclasses import replace
+
+    from spherex_reduction.association import TangentPlane, fit_track
+
+    detections = [replace(d, observer_km=None) for d in _seen_from_orbit(HOURS_TWO_VISITS)]
+    plane = TangentPlane(detections[0].ra_deg, detections[0].dec_deg)
+    fit = fit_track(plane, detections, detections[0])
+    assert fit.inverse_distance_au is None
+    chi2 = sum(
+        float(fit.residual(d) @ np.linalg.solve(d.sky_covariance_arcsec2, fit.residual(d)))
+        for d in detections
+    )
+    assert chi2 / 4 > 20  # parallax of ~1 arcsec against 0.05 arcsec errors
+
+
+def test_a_distant_object_gets_no_parallax():
+    from spherex_reduction.association import TangentPlane, fit_track
+
+    far = _seen_from_orbit(HOURS_TWO_VISITS, distance_au=1e9, rate=5.0)
+    plane = TangentPlane(far[0].ra_deg, far[0].dec_deg)
+    fit = fit_track(plane, far, far[0])
+    assert abs(fit.inverse_distance_au) < 3 * np.sqrt(fit.cov[4, 4])
+
+
+# --- seed significance (4 sigma confidence tier) ----------------------------------------
+
+
+def test_a_pair_clears_the_rate_floor_only_when_its_motion_is_well_beyond_noise():
+    from spherex_reduction.association import clears_rate_floor
+
+    start = det(0, 150.0, 30.0, 0.0)
+    noise = CENTRE.directional_offset_by(90 * u.deg, 2.4 * u.arcsec)
+    clear = CENTRE.directional_offset_by(90 * u.deg, 10.0 * u.arcsec)
+    window = RateWindow()
+    # 2.4 arcsec in 2 h with 0.5 arcsec errors: 1.2 arcsec/h, sigma 0.35: under 4 sigma
+    assert not clears_rate_floor(start, det(1, noise.ra.deg, noise.dec.deg, 2.0), window)
+    assert clears_rate_floor(start, det(1, clear.ra.deg, clear.dec.deg, 2.0), window)
+    assert not clears_rate_floor(start, det(1, 150.0, 30.0, 0.0, x=1), window)  # same time
+
+
+def test_a_slow_mover_is_kept_but_flagged_for_review():
+    # 1.6 arcsec/h over 2 h: 3.2 arcsec apart, so not stationary (limit 2.4 arcsec),
+    # but 1.6 - 4 x 0.35 = 0.19 arcsec/h is under the 0.5 arcsec/h floor
+    slow = mover(CENTRE, 1.6, 90.0, [0.0, 2.0])
+    fast = mover(CENTRE.directional_offset_by(0 * u.deg, 600 * u.arcsec), 20.0, 60.0,
+                 [0.0, 2.0], x=50)  # fmt: skip
+    tracks = associate(slow + fast).tracks
+    by_rate = {round(t.rate_arcsec_per_hour, 1): t for t in tracks}
+    assert set(by_rate) == {1.6, 20.0}
+    assert not by_rate[1.6].high_confidence and by_rate[20.0].high_confidence
+    assert TrackQualityFlag.LOW_SEED_SIGNIFICANCE in assess_track(by_rate[1.6]).flags
+    assert TrackQualityFlag.LOW_SEED_SIGNIFICANCE not in assess_track(by_rate[20.0]).flags
+
+
+def test_four_sigma_removes_almost_all_false_tracks_in_stationary_controls():
+    # Sainy's A15 control: 4 stationary sources, 3 epochs over 2 h, SNR 10 errors
+    rng = np.random.default_rng(15)
+    sigma = 0.744
+    false_fields = confident_fields = 0
+    for _ in range(600):
+        detections = []
+        for k in range(4):
+            truth = CENTRE.directional_offset_by((45 + 90 * k) * u.deg, (5000 + 100 * k) * u.arcsec)
+            for epoch, h in enumerate((0.0, 1.0, 2.0)):
+                p = truth.spherical_offsets_by(*(rng.normal(0, sigma, 2) * u.arcsec))
+                d = det(epoch, p.ra.deg, p.dec.deg, h, x=10 * k)
+                detections.append(
+                    EpochDetection(**{**d.__dict__, "sigma_ra_arcsec": sigma,
+                                      "sigma_dec_arcsec": sigma})
+                )  # fmt: skip
+        tracks = associate(detections).tracks
+        false_fields += bool(tracks)
+        confident_fields += any(t.high_confidence for t in tracks)
+    assert false_fields >= 8  # about 3% of fields, as in A15
+    assert confident_fields <= max(1, false_fields // 8)

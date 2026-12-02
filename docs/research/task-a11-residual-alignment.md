@@ -24,9 +24,14 @@ or the difference gate closes with recorded diagnostics.
    3rd, …) and held-out (2nd, 4th, …). The split is deterministic.
 5. **Refinement:** the median training residual, a constant shift (dx, dy).
 6. **Gate:** apply the shift to the held-out stars. The gate **opens** if
-   at least `MIN_HELDOUT_STARS` remain and their RMS is at most
-   `MAX_HELDOUT_RMS_PIX`. Otherwise it **closes** with `too_few_stars` or
-   `residual_too_large`. `GateDecision.diagnostics()` records every star,
+   at least `MIN_HELDOUT_STARS` remain and their scatter is at most
+   `MAX_HELDOUT_RMS_PIX`. The scatter is robust (1.4826 × the median
+   absolute deviation on each axis, combined): on a real DR1 M101 pair, 31
+   held-out stars had a median residual of 0.05 px, but three or four
+   outliers (blended, variable or hit) raised the plain RMS to 0.127 px and
+   closed the gate; the robust scatter is 0.059 px. The plain RMS before the
+   shift and the worst residual after it are still recorded. Otherwise it
+   **closes** with `too_few_stars` or `residual_too_large`. `GateDecision.diagnostics()` records every star,
    the RMS before and after, the worst residual and the limits, as JSON,
    to store with the comparison.
 

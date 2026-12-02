@@ -9,7 +9,7 @@ from .association import (
     TangentPlane,
     TrackCandidate,
     chi_square,
-    fit_constant_velocity,
+    fit_track,
     hours_between,
 )
 
@@ -71,18 +71,17 @@ def estimate_motion(track: TrackCandidate, *, max_span_hours: float) -> MotionEs
     if not np.isfinite(times).all() or not 0 < times.max() <= max_span_hours:
         raise ValueError("Track time span is outside the validated motion range.")
     plane = TangentPlane(origin.ra_deg, origin.dec_deg)
-    intercept, velocity, covariance = fit_constant_velocity(plane, detections, origin)
-    residuals = np.array([plane.xy(detection) for detection in detections])
-    residuals -= intercept + times[:, None] * velocity
+    fit = fit_track(plane, detections, origin)
+    residuals = np.array([fit.residual(detection) for detection in detections])
     chi2 = sum(
         chi_square(offset, detection.sky_covariance_arcsec2)
         for offset, detection in zip(residuals, detections, strict=True)
     )
     return MotionEstimate(
-        float(velocity[0]),
-        float(velocity[1]),
-        covariance[2:, 2:],
+        float(fit.v[0]),
+        float(fit.v[1]),
+        fit.cov[2:4, 2:4],
         residuals,
         chi2,
-        2 * len(detections) - 4,
+        2 * len(detections) - 4,  # the inverse-distance prior balances its parameter
     )

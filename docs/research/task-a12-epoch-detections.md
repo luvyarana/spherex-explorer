@@ -44,6 +44,31 @@ RA = 0 meridian.
 | Dec 89°, 89.99°, 89.9999°, 90°, −90° | Finite; correct eigenvalues; correlation within [−1, 1] |
 | Two detections 0.4 px apart across RA 0 | Separation 2.46″ (not 360°) |
 
+## Astrometric floor and spacecraft position (2 Dec)
+
+- Each sky covariance gets 0.17″ added in quadrature per axis
+  (`ASTROMETRIC_FLOOR_ARCSEC`). It is measured from isolated bright stars
+  fitted with the ePSF in two exposures of the same field (Ophelia,
+  `0538_1` / `0538_2`, 2 minutes apart; detector 2 also with pairs 4
+  minutes and 81 hours apart):
+
+  | Detector | Stars | Floor per detection |
+  | --- | ---: | ---: |
+  | D1 | 115 | 0.114–0.116″ |
+  | D2 | 90–97 | 0.142–0.167″ |
+  | D3 | 26 | 0.148–0.169″ |
+  | D4 | 137 | 0.116–0.117″ |
+  | D5 | 70 | 0.118–0.124″ |
+  | D6 | 18 | 0.097–0.140″ |
+
+  One value, 0.17″, covers every detector: it is generous for D1, D4 and
+  D5, and D3 and D6 rest on few stars.
+- A detection can carry the spacecraft position at mid-exposure
+  (`observer_km`) for the parallax term in Task 21. It is **not stored**:
+  like sky position and time in the v1 schema, it comes from the
+  observation's FITS header (`wcs.observer_position_km`), so a loaded
+  detection gets it from its observation's file.
+
 ## Links
 
 - **Residual evidence** (a peak in a difference image) must sit on a
