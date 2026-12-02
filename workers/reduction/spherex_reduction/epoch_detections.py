@@ -92,6 +92,9 @@ class EpochDetection:
     ra_dec_corr: float
     flux_ujy: float
     flux_uncertainty_ujy: float
+    # spacecraft position (km, geocentric ICRS) at the exposure midpoint, for parallax;
+    # None when unknown. Not part of the identity or the stored record.
+    observer_km: tuple[float, float, float] | None = None
 
     @property
     def key(self) -> str:
@@ -147,6 +150,7 @@ def epoch_detection(
     flux_ujy: float,
     flux_uncertainty_ujy: float,
     floor_arcsec: float = ASTROMETRIC_FLOOR_ARCSEC,
+    observer_km: tuple[float, float, float] | None = None,
 ) -> EpochDetection:
     """Build a record: sky position and covariance from the native centroid.
 
@@ -179,6 +183,7 @@ def epoch_detection(
         ra_dec_corr=float(np.clip(corr, -1.0, 1.0)),
         flux_ujy=float(flux_ujy),
         flux_uncertainty_ujy=float(flux_uncertainty_ujy),
+        observer_km=None if observer_km is None else tuple(float(c) for c in observer_km),
     )
 
 

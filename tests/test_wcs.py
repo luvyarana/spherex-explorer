@@ -136,3 +136,17 @@ def test_real_spherex_image():
     x, y = pixel_grid()
     assert round_trip_error_pix(wcs, x, y).max() < ROUND_TRIP_TOLERANCE_PIX
     assert observation_midpoint(header).scale == "utc"
+
+
+def test_observer_position_comes_from_the_geocentric_header_keywords():
+    from astropy.io import fits
+
+    from spherex_reduction.wcs import observer_position_km
+
+    header = fits.Header(
+        {"X_SC": 5358.1, "Y_SC": 4514.7, "Z_SC": 646.3, "XYZ_SC_SYSTEM": "GEOCENTER"}
+    )
+    assert observer_position_km(header) == (5358.1, 4514.7, 646.3)
+    header["XYZ_SC_SYSTEM"] = "HELIOCENTER"  # another frame is not used
+    assert observer_position_km(header) is None
+    assert observer_position_km(fits.Header()) is None
