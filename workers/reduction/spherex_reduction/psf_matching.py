@@ -9,7 +9,8 @@ same way and on the same flux scale:
    ``PSF_TOLERANCE``, no kernel is applied. Otherwise a pixel kernel K, every
    value free, is fitted by linear least squares so that sharp * K matches
    the broader image on the training stars' stamps (each stamp with its own
-   background), normalised to sum 1 and applied to the sharper image. Its
+   background, each star weighted by 1 / its flux so that every star counts
+   the same), normalised to sum 1 and applied to the sharper image. Its
    half-width is 2 sigma of the Gaussian that would bridge the two FWHMs, at
    least 1 pixel (3 x 3). Unlike a Gaussian, it reproduces the blur that
    bilinear resampling gives an undersampled star (task 13) and a lopsided
@@ -30,14 +31,18 @@ same way and on the same flux scale:
    second order so star peaks are covered too: an extra variance
    sigma_m^2 |grad(kA')|^2 + sigma_m^4 ((tr H)^2/4 + |H|^2/2) per pixel, H the
    Hessian of kA' (``model_error_variance``). sigma_m (pixels) is fitted on
-   the training stars so that their median reduced chi-square is 1, and it
-   may not exceed ``MAX_MODEL_ERROR_PIX``. Task 16
-   adds the same term to the difference variance.
+   the training stars so that their median reduced chi-square is 1. A jitter
+   adds little at a star's peak, where what is left is a share of the peak,
+   so a profile error (f x (kA' - median))^2 is added, with f fitted so that
+   Z at the training stars' peak pixels has a robust scatter of 1. sigma_m
+   may not exceed ``MAX_MODEL_ERROR_PIX`` nor f ``MAX_PROFILE_ERROR``. Task
+   16 adds both terms to the difference variance.
 4. **Gate.** On the held-out stars, the difference must leave at most
    ``MAX_FLUX_BIAS`` of the star's flux (median) and a median reduced
    chi-square (noise plus model error) of at most ``MAX_RESIDUAL_CHI2`` in a
    7 x 7 box, in every image quadrant with enough held-out stars (one
-   sigma_m could otherwise hide a PSF that is wrong in one part). Stationary
+   sigma_m could otherwise hide a PSF that is wrong in one part), and Z at
+   their peak pixels must scatter by at most ``MAX_PEAK_SCATTER``. Stationary
    sources injected into both images with each image's own PSF must
    cancel to within ``MAX_INJECTION_BIAS``. Otherwise subtraction is
    disabled, with a reason.
@@ -71,6 +76,10 @@ STAMP_HALF = 5  # 11 x 11 broad-image stamp per training star for the kernel fit
 KERNEL_WEIGHT_FLOOR = 0.01  # kernel pixels below this fraction of the peak do not grow masks
 MIN_QUADRANT_STARS = 5  # held-out stars a quadrant needs for its own chi-square
 MAX_MODEL_ERROR_PIX = 0.40  # sampling loss alone gives <= 0.20 px; a real PSF mismatch >= 0.75
+MAX_PROFILE_ERROR = (
+    0.25  # sampling loss alone gives <= 0.09; beyond this a star core is unsearchable
+)
+MAX_PEAK_SCATTER = float(np.sqrt(MAX_RESIDUAL_CHI2))  # held-out peak Z scatter, as the box chi2
 N_INJECTIONS = 40
 INJECTION_SEED = 14
 
@@ -106,6 +115,8 @@ class MatchResult:
     heldout_flux_bias: float | None
     heldout_residual_chi2: float | None  # with the model-error variance included
     model_error_pix: float | None  # sigma_m of the model-error term
+    profile_error: float | None  # fraction of the star's own brightness, fitted on its peak
+    heldout_peak_scatter: float | None  # robust scatter of Z at held-out star peaks
     injection_bias: float | None
     n_training: int
     n_heldout: int
@@ -119,6 +130,8 @@ class MatchResult:
             "max_injection_bias": MAX_INJECTION_BIAS,
             "min_heldout_stars": MIN_HELDOUT_STARS,
             "max_model_error_pix": MAX_MODEL_ERROR_PIX,
+            "max_profile_error": MAX_PROFILE_ERROR,
+            "max_peak_scatter": MAX_PEAK_SCATTER,
         }
     )
 
@@ -140,6 +153,8 @@ class MatchResult:
             "heldout_flux_bias": self.heldout_flux_bias,
             "heldout_residual_chi2": self.heldout_residual_chi2,
             "model_error_pix": self.model_error_pix,
+            "profile_error": self.profile_error,
+            "heldout_peak_scatter": self.heldout_peak_scatter,
             "injection_bias": self.injection_bias,
             "n_training": self.n_training,
             "n_heldout": self.n_heldout,
@@ -167,15 +182,18 @@ def _fwhm(image: np.ndarray, x: float, y: float) -> float | None:
     return float(fwhm) if np.isfinite(fwhm) and 0.3 < fwhm < BOX else None
 
 
-def model_error_variance(model: np.ndarray, sigma_pix: float) -> np.ndarray:
+def model_error_variance(model: np.ndarray, sigma_pix: float, fraction: float = 0.0) -> np.ndarray:
     """Variance a random position jitter of sigma_m pixels adds to ``model``.
 
     Expanding S(x + d) - S(x) to second order with d ~ N(0, sigma^2 I) gives
     sigma^2 |grad S|^2 + sigma^4 ((tr H)^2 / 4 + |H|_F^2 / 2), H the Hessian:
     the gradient covers star edges, the curvature covers star peaks, where
-    the gradient is zero. Unusable pixels take their nearest usable value first.
+    the gradient is zero. ``fraction`` adds a profile error, (fraction x S)^2
+    with S above the median: what is left at star peaks after matching is a
+    share of the peak, which a jitter (small at a peak) does not describe.
+    Unusable pixels take their nearest usable value first.
     """
-    if sigma_pix == 0:
+    if sigma_pix == 0 and fraction == 0:
         return np.zeros_like(model)
     bad = ~np.isfinite(model)
     if bad.any():  # nearest usable value, so a mask does not blank its neighbours
@@ -186,7 +204,9 @@ def model_error_variance(model: np.ndarray, sigma_pix: float) -> np.ndarray:
     hxy, hxx = np.gradient(gx)
     trace2 = (hxx + hyy) ** 2
     frob2 = hxx**2 + hyy**2 + hxy**2 + hyx**2
-    return sigma_pix**2 * (gx**2 + gy**2) + sigma_pix**4 * (trace2 / 4 + frob2 / 2)
+    above = np.clip(model - np.median(model), 0.0, None)
+    return (sigma_pix**2 * (gx**2 + gy**2) + sigma_pix**4 * (trace2 / 4 + frob2 / 2)
+            + (fraction * above) ** 2)  # fmt: skip
 
 
 def _box_chi2(diff, var, stars) -> list[float]:
@@ -227,22 +247,55 @@ def _worst_quadrant_chi2(diff, var, heldout, shape) -> float | None:
     return float(np.median(chi2)) if chi2 else None
 
 
-def _fit_model_error(diff, var, model, training) -> float | None:
-    """sigma_m giving the training stars a median reduced chi-square of 1 (0 if noise suffices)."""
-    chi2 = lambda sig: np.median(  # noqa: E731
-        _box_chi2(diff, var + model_error_variance(model, sig), training) or [np.nan]
-    )
-    if not np.isfinite(chi2(0.0)):
-        return None
-    if chi2(0.0) <= 1.0:
+def _peak_z(diff, var, model, stars) -> np.ndarray:
+    """Z of the difference at each star's brightest model pixel (within 1 px of its centre)."""
+    out = []
+    for s in stars:
+        cx, cy = int(round(s.x_measured)), int(round(s.y_measured))
+        box = model[cy - 1 : cy + 2, cx - 1 : cx + 2]
+        if box.shape != (3, 3) or not np.isfinite(box).all():
+            continue
+        j, i = np.unravel_index(np.argmax(box), box.shape)
+        y, x = cy - 1 + j, cx - 1 + i
+        if np.isfinite(diff[y, x]) and np.isfinite(var[y, x]) and var[y, x] > 0:
+            out.append(diff[y, x] / np.sqrt(var[y, x]))
+    return np.array(out)
+
+
+def _bisect(excess, hi: float) -> float:
+    """Smallest x in [0, hi] with excess(x) <= 1 (hi when even hi is not enough)."""
+    if excess(0.0) <= 1.0:
         return 0.0
-    lo, hi = 0.0, 1.0  # pixels; beyond this the gate closes anyway
-    if chi2(hi) > 1.0:
+    if excess(hi) > 1.0:
         return hi
+    lo = 0.0
     for _ in range(30):
         mid = 0.5 * (lo + hi)
-        lo, hi = (mid, hi) if chi2(mid) > 1.0 else (lo, mid)
+        lo, hi = (mid, hi) if excess(mid) > 1.0 else (lo, mid)
     return hi
+
+
+def _fit_model_error(diff, var, model, training) -> tuple[float, float] | None:
+    """(sigma_m, profile fraction) for the training stars.
+
+    sigma_m brings their median box chi2 to 1 (the box is mostly star wings);
+    the fraction then brings the scatter of Z at their peak pixels
+    (1.4826 x MAD) to 1, since Task 17 looks for changes there too.
+    """
+
+    def box(sig):
+        return np.median(
+            _box_chi2(diff, var + model_error_variance(model, sig), training) or [np.nan]
+        )
+
+    def peak(sig, frac):
+        z = _peak_z(diff, var + model_error_variance(model, sig, frac), model, training)
+        return (1.4826 * np.median(np.abs(z - np.median(z)))) ** 2 if z.size >= 3 else 0.0
+
+    if not np.isfinite(box(0.0)):
+        return None
+    sigma = _bisect(box, 1.0)  # pixels; beyond the cap the gate closes anyway
+    return sigma, _bisect(lambda f: peak(sigma, f), 1.0)
 
 
 def _fit_pixel_kernel(sharp: AlignedImage, broad: AlignedImage, xy, h: int) -> np.ndarray | None:
@@ -259,8 +312,12 @@ def _fit_pixel_kernel(sharp: AlignedImage, broad: AlignedImage, xy, h: int) -> n
         inner = np.s_[cy - r : cy + r + 1, cx - r : cx + r + 1]
         big = np.where(sharp.valid[outer], sharp.science[outer], np.nan)
         b = np.where(broad.valid[inner], broad.science[inner], np.nan).ravel()
-        var = broad.variance
-        w = 1 / np.sqrt(var[inner].ravel()) if var is not None else np.ones(b.size)
+        # every star counts the same: weight 1 / its flux, so a few bright stars
+        # (each at its own sub-pixel position) do not set the kernel for all
+        flux = np.nansum(b) - b.size * np.nanmedian(b)
+        if not (np.isfinite(flux) and flux > 0):
+            continue
+        w = np.full(b.size, 1 / flux)
         # convolve flips: output[y, x] = sum K[j, i] * sharp[y + h - j, x + h - i]
         design = np.stack([big[2 * h - j : 2 * h - j + 2 * r + 1,
                                2 * h - i : 2 * h - i + 2 * r + 1].ravel()
@@ -404,6 +461,7 @@ def match_psf_and_scale(grid: Grid, reference: AlignedImage, target: AlignedImag
                         kernel=MatchKernel(None, 0.0, None, 1.0), scale=None,
                         scale_uncertainty=None, background_offset=None, heldout_flux_bias=None,
                         heldout_residual_chi2=None, model_error_pix=None,
+                        profile_error=None, heldout_peak_scatter=None,
                         injection_bias=None)  # fmt: skip
         defaults.update(values)
         return MatchResult(False, reason, n_training=nt, n_heldout=nh, **defaults)
@@ -438,17 +496,21 @@ def match_psf_and_scale(grid: Grid, reference: AlignedImage, target: AlignedImag
         left = _aperture(diff, s.x_measured, s.y_measured, radius)
         if np.isfinite(star) and star > 0 and np.isfinite(left):
             bias.append(left / star)
-    model_error = residual_chi2 = None
+    model_error = profile_error = residual_chi2 = peak_scatter = None
     if var is not None:
         model = scale * ma.science
-        model_error = _fit_model_error(diff, var, model, training)
-        if model_error is not None:
-            residual_chi2 = _worst_quadrant_chi2(
-                diff, var + model_error_variance(model, model_error), heldout, diff.shape
-            )
+        fitted = _fit_model_error(diff, var, model, training)
+        if fitted is not None:
+            model_error, profile_error = fitted
+            total = var + model_error_variance(model, model_error, profile_error)
+            residual_chi2 = _worst_quadrant_chi2(diff, total, heldout, diff.shape)
+            z = _peak_z(diff, total, model, heldout)
+            if z.size >= 3:
+                peak_scatter = float(1.4826 * np.median(np.abs(z - np.median(z))))
     flux_bias = float(np.median(bias)) if bias else None
     found.update(heldout_flux_bias=flux_bias, heldout_residual_chi2=residual_chi2,
-                 model_error_pix=model_error)  # fmt: skip
+                 model_error_pix=model_error, profile_error=profile_error,
+                 heldout_peak_scatter=peak_scatter)  # fmt: skip
 
     # stationary injections: the same source in both images, each with its own PSF
     injection_bias = _injection_bias(grid, reference, target, stars, fwhm_a, fwhm_b, scale)
@@ -456,9 +518,13 @@ def match_psf_and_scale(grid: Grid, reference: AlignedImage, target: AlignedImag
 
     if flux_bias is None or abs(flux_bias) > MAX_FLUX_BIAS:
         return closed(MatchReason.FLUX_RESIDUAL_TOO_LARGE, **found)
-    if model_error is not None and model_error > MAX_MODEL_ERROR_PIX:
+    if model_error is not None and (
+        model_error > MAX_MODEL_ERROR_PIX or profile_error > MAX_PROFILE_ERROR
+    ):
         return closed(MatchReason.MODEL_ERROR_TOO_LARGE, **found)
     if residual_chi2 is not None and residual_chi2 > MAX_RESIDUAL_CHI2:
+        return closed(MatchReason.PSF_RESIDUAL_TOO_LARGE, **found)
+    if peak_scatter is not None and peak_scatter > MAX_PEAK_SCATTER:
         return closed(MatchReason.PSF_RESIDUAL_TOO_LARGE, **found)
     if injection_bias is None or abs(injection_bias) > MAX_INJECTION_BIAS:
         return closed(MatchReason.INJECTION_BIAS_TOO_LARGE, **found)
