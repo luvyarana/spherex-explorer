@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 
-from services.api.contracts import AcceptedJob, ComparisonRequest, MeasurementRequest
+from services.api.contracts import AcceptedJob, ComparisonRequest, JobStatus, MeasurementRequest
 
 COMPONENTS = ("postgresql", "redis", "worker")
 Probe = Callable[[], Awaitable[bool]]
@@ -30,10 +30,21 @@ class SubmissionService(Protocol):
     ) -> UUID: ...
 
 
+class JobStatusService(Protocol):
+    """Read job status after enforcing caller access.
+
+    Raise HTTP 401 or 403 for denied access, or return None when no job is
+    visible to the caller. Return only fields safe for the API response.
+    """
+
+    async def get_status(self, job_id: UUID, authorization: str | None) -> JobStatus | None: ...
+
+
 def create_app(
     probes: Mapping[str, Probe] | None = None,
     *,
     submissions: SubmissionService | None = None,
+    job_status: JobStatusService | None = None,
 ) -> FastAPI:
     """Build an API; probes verify connectivity and a recent worker heartbeat."""
     checks = dict(probes or {})
@@ -60,6 +71,29 @@ def create_app(
         authorization: Annotated[str | None, Header()] = None,
     ) -> AcceptedJob:
         return await submit("measurement", payload, authorization)
+
+    @app.get(
+        "/v1/jobs/{job_id}",
+        response_model=JobStatus,
+        responses={
+            401: {"description": "Authentication required"},
+            403: {"description": "Access denied"},
+            404: {"description": "Job not found"},
+            503: {"description": "Job status service unavailable"},
+        },
+    )
+    async def read_job(
+        job_id: UUID,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> JobStatus:
+        if job_status is None:
+            raise HTTPException(503, detail={"code": "JOB_STATUS_UNAVAILABLE"})
+        status = await job_status.get_status(job_id, authorization)
+        if status is None:
+            raise HTTPException(404, detail={"code": "JOB_NOT_FOUND"})
+        if status.job_id != job_id:
+            raise HTTPException(500, detail={"code": "JOB_STATUS_MISMATCH"})
+        return status
 
     @app.get("/health", tags=["Health"], deprecated=True)
     async def health_check() -> dict:

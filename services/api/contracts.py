@@ -65,3 +65,13 @@ class AcceptedJob(Contract):
     job_id: UUID
     state: Literal["queued"] = "queued"
     status_url: str
+
+
+class JobStatus(Contract):
+    job_id: UUID
+    state: Literal["queued", "running", "retrying", "succeeded", "rejected", "failed"]
+    stage: str | None = None
+    reason_code: str | None = None
+    retryable: bool = False
+    output_source_ids: list[UUID] = Field(default_factory=list)
+    output_track_ids: list[UUID] = Field(default_factory=list)
