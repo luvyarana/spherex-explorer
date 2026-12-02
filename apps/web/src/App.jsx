@@ -15,6 +15,15 @@ function project(ra, dec) {
   return { x: 800 * (1 - ra / 360), y: 400 * ((90 - dec) / 180) }
 }
 
+function wrappedArc(ctx, x, y, radius) {
+  ctx.beginPath()
+  for (const centre of [x - 800, x, x + 800]) {
+    if (centre + radius < 0 || centre - radius > 800) continue
+    ctx.moveTo(centre + radius, y)
+    ctx.arc(centre, y, radius, 0, Math.PI * 2)
+  }
+}
+
 function SkyMap({ observations, selected, onSelect, searchCentre }) {
   const canvas = useRef(null)
   const points = observations.map((row) => ({
@@ -38,16 +47,14 @@ function SkyMap({ observations, selected, onSelect, searchCentre }) {
       ctx.fillText(`Dec ${90 - (y * 180) / 400}°`, 8, y - 6)
     }
     for (const point of points) {
-      ctx.beginPath()
       ctx.fillStyle = point.id === selected ? '#ffdc9b' : '#79dce9'
-      ctx.arc(point.x, point.y, point.id === selected ? 7 : 4, 0, Math.PI * 2)
+      wrappedArc(ctx, point.x, point.y, point.id === selected ? 7 : 4)
       ctx.fill()
     }
     if (searchCentre) {
       const { x, y } = project(searchCentre.ra, searchCentre.dec)
-      ctx.beginPath()
       ctx.strokeStyle = '#fff'
-      ctx.arc(x, y, 11, 0, Math.PI * 2)
+      wrappedArc(ctx, x, y, 11)
       ctx.stroke()
     }
   }, [points, selected, searchCentre])
@@ -64,7 +71,8 @@ function SkyMap({ observations, selected, onSelect, searchCentre }) {
         let nearest
         let distance = 14
         for (const point of points) {
-          const separation = Math.hypot(point.x - x, point.y - y)
+          const dx = Math.abs(point.x - x)
+          const separation = Math.hypot(Math.min(dx, 800 - dx), point.y - y)
           if (separation < distance) {
             nearest = point
             distance = separation
