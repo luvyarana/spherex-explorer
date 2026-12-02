@@ -4,7 +4,7 @@ Task 15 forms D = B - kA - c from matched inputs and releases no
 significance. This module:
 
 1. **Propagates the variance** pixel by pixel:
-   var(D) = var(B') + k^2 var(A') + A'^2 sigma_k^2, where A' and B' are the
+   var(D) = var(B') + k^2 var(A') + (A' - sky)^2 sigma_k^2, where A' and B' are the
    matched images (their variances already carry the PSF-matching kernel,
    convolved with K^2) and sigma_k is the flux-scale uncertainty. The error of
    the background offset c (a median over ~10^5 pixels) is negligible and left
@@ -95,9 +95,14 @@ class QualifiedDifference:
 
 
 def difference_variance(d: DifferenceImage) -> np.ndarray:
-    """var(B') + k^2 var(A') + A'^2 sigma_k^2, NaN outside the valid pixels."""
+    """var(B') + k^2 var(A') + (A' - sky)^2 sigma_k^2, NaN outside the valid pixels.
+
+    c is fitted after k as the median of B' - kA', so an error in k moves c
+    too and the sky level cancels: only light above the sky carries k's error.
+    """
     a, b = d.reference, d.target
-    var = b.variance + d.scale**2 * a.variance + (a.science * d.scale_uncertainty) ** 2
+    above_sky = a.science - np.nanmedian(a.science[d.valid])
+    var = b.variance + d.scale**2 * a.variance + (above_sky * d.scale_uncertainty) ** 2
     return np.where(d.valid & np.isfinite(var) & (var > 0), var, np.nan)
 
 

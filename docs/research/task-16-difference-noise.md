@@ -9,10 +9,13 @@ on blank sky before any significance is released.
 
 ## Method
 
-1. **Variance.** var(D) = var(B′) + k² var(A′) + A′² σ_k², where A′ and B′
-   are the matched inputs from Task 14 (a smoothed input's variance was
-   already convolved with the squared kernel) and σ_k is the flux-scale
-   uncertainty. The error of the background offset c (a median over about
+1. **Variance.** var(D) = var(B′) + k² var(A′) + (A′ − sky)² σ_k², where A′
+   and B′ are the matched inputs from Task 14 (a smoothed input's variance
+   was already convolved with the squared kernel) and σ_k is the flux-scale
+   uncertainty. Only light above the sky carries k's error: c is fitted
+   after k as the median of B′ − kA′, so the sky level cancels. Counting the
+   sky would, on a DR1 frame with sky 0.40 MJy/sr and σ_k = 3%, overstate
+   the noise enough to shrink blank-sky Z to 0.93. The error of the background offset c (a median over about
    10⁵ pixels) is negligible and left out.
 2. **Blank sky.** Valid pixels that are not within 3 px of a pixel above
    3σ in either matched input.
