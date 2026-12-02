@@ -155,3 +155,23 @@ On PostgreSQL 17.11, a seeded queued ingest job returned an empty
 After setting the job to `succeeded`, the status adapter returned the
 linked observation's public UUID. This verifies the status lookup with
 seeded rows. The full ingest lifecycle awaits the Task 31 worker.
+
+### Run the ingest worker locally
+
+Install `asyncpg` in the project Python environment and apply the database
+schema through v2.2. Configure spectral band rows named by detector, such
+as `D2`. Set `SPHEREX_DATABASE_URL` for the worker connection, then run:
+
+```sh
+PYTHONPATH=workers/reduction python -m spherex_reduction.ingest_worker /path/to/fits-store
+```
+
+Add `--once` to process at most one eligible job. The storage directory
+must be available to downstream science processes.
+
+Verified on PostgreSQL 17.11 using a cached Ophelia DR1 FITS file in place
+of the network download. A queued job and a job with an expired lease
+both reached `succeeded` and exposed the same observation UUID through
+the status adapter. The database held one observation and one footprint,
+with one input link per job. The worker returned no work on the empty
+queue.
