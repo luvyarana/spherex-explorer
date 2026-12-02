@@ -63,3 +63,20 @@ revision and record the exact input IDs, hashes, configuration, and outputs.
 The current evidence leaves blind real-field track purity, stable-star
 variability calibration, and the conditions under which real difference
 significance passes its gates open.
+
+## Release validation checklist
+
+For each release check, capture the commit SHA, input archive IDs and
+SHA-256 values, command, configuration, output location, and outcome.
+Record any skipped case with its reason.
+
+| Check | Evidence to retain | Decision |
+| --- | --- | --- |
+| FITS input and masks | The extension shapes, flags and usable-pixel counts for the pinned inputs | Investigate reader or masking changes before using that product. |
+| Direct detection | Task 20's recovery counts and trial denominators by SNR, threshold and companion condition | Review any change from the pinned reference configuration. |
+| Short-arc motion | A15's recovery and rate error by SNR, span and displacement, with stationary controls | Keep two-epoch fits provisional and review weaker candidates. |
+| Difference significance | Pair suitability, alignment and PSF matching outcomes, then blank-sky residual statistics | Keep significance disabled when a prerequisite or the Task 16 noise gate fails. |
+| Light curves and variability | A20 compatibility reasons plus A22 rejection counts and sampling intervals | Compare within compatible passbands. Record stable-star calibration as pending until suitable observations are available. |
+
+Task 36 records the release run and its results. The studies linked here
+provide the methods and reference configurations for that run.
