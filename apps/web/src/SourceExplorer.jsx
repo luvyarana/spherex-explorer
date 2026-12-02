@@ -1,3 +1,4 @@
+import { downloadMeasurements } from './measurementCsv.js'
 import { useEffect, useRef, useState } from 'react'
 import MeasurementPlot from './MeasurementPlot.jsx'
 
@@ -142,6 +143,20 @@ export default function SourceExplorer() {
               />
 
               <MeasurementTable rows={result.pages[index]} />
+              {result.pages[index].length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadMeasurements(
+                      result.id,
+                      result.pages[index],
+                      endpoint,
+                    )
+                  }
+                >
+                  Download {label.toLowerCase()} CSV
+                </button>
+              )}
             </section>
           ))}
         </>
