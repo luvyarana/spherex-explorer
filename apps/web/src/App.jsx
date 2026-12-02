@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import TrackView from './TrackView.jsx'
 
 function validPosition(ra, dec) {
   return (
@@ -386,6 +387,7 @@ export default function App() {
           Load more observations
         </button>
       )}
+      <TrackView />
     </main>
   )
 }
