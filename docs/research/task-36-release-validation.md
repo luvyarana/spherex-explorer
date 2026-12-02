@@ -94,3 +94,44 @@ optional FITS test.
 | level2_2025W50_1A_0223_1D2_spx_l2b-v27-2026-209.fits | eb95684e4670c101869c12e2d962b2e8a205aaefb90e24a8da980745c12f02a5 |
 | level2_2025W50_1A_0306_1D2_spx_l2b-v27-2026-209.fits | 51a32fefe5645207737de68ced0c9cf4f6d2df13933e35ba4ab3cada3b7f4551 |
 | level2_2025W50_2A_0129_1D2_spx_l2b-v27-2026-210.fits | 2ac97ab2620c0f59d5db1904ce54b79652bf69fb527f7e62bf11030fd63d2637 |
+
+---
+
+## Updated Release Validation Record (2026-12-02)
+
+### Environment & Revisions
+
+- **Python:** 3.12.16
+- **Database:** PostgreSQL 17 (disposable test instance, schema v2.2 applied)
+- **Scientific suite (`feat/task-36-validation` @ `5b6e3fa`):** `460 passed, 14 skipped, 1 warning` with `SPHEREX_OPHELIA_DR1_FITS`, `SPHEREX_OPHELIA_DR1_DIR`, and `SPHEREX_TEST_DATABASE_URL` configured. The 14 skipped tests require the optional `l2b-v20/6.4+psffix1` M101 sample pair (`SPHEREX_SAMPLE_FITS`, `SPHEREX_SAMPLE_FITS_2`).
+- **Task 30 (`feat/task-30-api` @ `12d3637`):** PostgreSQL adapters for observations, sources, provenance, candidates/tracks, source spectra/light curves, and candidate reviews verified (`16 passed` in API + PostgreSQL integration suite; `420 passed, 19 skipped` overall).
+- **Task 31 (`feat/task-31-postgres-worker` @ `d050a10`):** Concurrent job claims (`FOR UPDATE SKIP LOCKED`), lease expiration/reclaim, stale-worker fencing, heartbeat lease renewal, retry/error classification, atomic publication, and HTTP-to-worker ingest workflow verified against PostgreSQL 17 (`6 passed` in worker + HTTP-to-worker integration tests; `423 passed, 19 skipped` overall before final merge).
+
+### Dependency Status
+
+| Dependency | Status | Notes |
+| --- | --- | --- |
+| Task 20, A15, A18, A21, A22 | Merged on `main` | Reproducible; A22 real stable-star calibration remains open |
+| Task 30 (`feat/task-30-api`) | Ready for review (`12d3637`) | Production DB adapters verified; comparison/measurement submission awaits A25 |
+| Task 31 (`feat/task-31-postgres-worker`) | Ready for review (`d050a10`) | Ingest worker lifecycle verified; comparison/measurement execution belongs to A25 |
+| A25 (comparison/measurement worker) | Not implemented | **Release blocker** for end-to-end comparison and measurement jobs |
+| Task 35 (API integration suite) | Not implemented | **Release blocker** for full application sign-off |
+
+### Real-Data Ophelia Direct Track Reproduction
+
+Command:
+
+```sh
+PYTHONPATH=workers/reduction python -m scripts.validate_ophelia_direct_track \
+  data/raw/ophelia/level2_2025W31_1A_0538_4D2_spx_l2b-v27-2026-222.fits \
+  data/raw/ophelia/level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits
+```
+
+- **Fitted rate:** east `22.5462 arcsec/hr`, north `5.8887 arcsec/hr`, total speed `23.3025 arcsec/hr` (MOST reference `23.2797 arcsec/hr`, difference `0.0228 arcsec/hr`).
+- **Status:** `prediction_seeded_real_object_track`, `track_provisional: true`, `degrees_of_freedom: 0` (2 epochs).
+- **Caveat:** Nearest full-frame integer peak to known MOST coordinates; not a blind search or calibrated centroid fit.
+
+### Supported vs. Unsupported Modes
+
+- **Supported:** FITS ingestion, WCS & spherical footprint persistence, quality masking & preprocessing, direct source detection, synthetic injection, cross-epoch association & provisional 2-epoch motion fitting, calibrated forced photometry / spectra / light curves, PostgreSQL ingest worker lifecycle, FastAPI read/ingest/review endpoints.
+- **Unsupported / Blocked:** Difference-image significance on `passband_mismatch` or failed alignment/PSF gates (disabled by design); automated worker execution of `comparison` and `measurement` jobs (blocked on A25).
