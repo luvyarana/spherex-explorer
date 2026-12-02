@@ -36,7 +36,7 @@ def test_variability_refuses_to_count_multiple_planes_as_independent_epochs():
     )
     curve = assemble_light_curve([point, replace(point, plane_selector="IMAGE[1]")])
 
-    with pytest.raises(ValueError, match="Repeated observation"):
+    with pytest.raises(ValueError, match="distinct observations"):
         assess_light_curve(curve)
 
 

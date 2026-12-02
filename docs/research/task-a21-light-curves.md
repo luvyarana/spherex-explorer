@@ -11,12 +11,13 @@ pipeline versions, and local wavelength and bandwidth. Automatic groups
 use the shared A20 rule and require every pair in a group to be compatible.
 An epoch that fits several groups joins the first compatible group in
 chronological order. Group labels are local to the assembled curve.
-Gaps, upper limits and points without sufficient metadata stay unassigned
+Gaps and points without sufficient metadata stay unassigned
 unless the caller supplies an explicit key. Embedded spectral metadata
 retains the A20 preview response label.
 
 Masked and uncovered epochs stay visible without flux. Invalid input still
-raises an error. Upper-limit points retain the signed flux and matching
+raises an error. Upper-limit points with sufficient metadata can join automatic passband groups.
+They retain the signed flux and matching
 uncertainty alongside the separate limit, its sigma multiplier, and its nominal
 one-sided Gaussian confidence. The flux
 method identifies whether the values are aperture sums or ePSF-corrected.

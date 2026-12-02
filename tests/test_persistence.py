@@ -7,6 +7,7 @@ import pytest
 from spherex_reduction.persistence import (
     ComparisonInput,
     ObservationRow,
+    insert_artifact,
     insert_comparison,
     insert_observation,
 )
@@ -73,3 +74,15 @@ def test_failed_comparison_input_exits_transaction_with_error():
     assert exception_type is RuntimeError
     assert exception is error
     assert traceback is not None
+
+
+def test_a_job_level_difference_artifact_binds_its_values():
+    db = AsyncMock()
+    db.fetchval.return_value = 7
+    result = asyncio.run(
+        insert_artifact(db, 9, "difference_fits", "jobs/9/diff.fits", sha256="b" * 64)
+    )
+    assert result == 7
+    sql, *values = db.fetchval.await_args.args
+    assert "RETURNING artifact_id" in sql and "diff.fits" not in sql
+    assert values == [9, None, "primary", "difference_fits", "jobs/9/diff.fits", "b" * 64]

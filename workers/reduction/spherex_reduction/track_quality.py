@@ -14,6 +14,7 @@ class TrackQualityFlag(StrEnum):
     PROVISIONAL = "provisional"
     MISSING_EPOCHS = "missing_epochs"
     COMPETING_DETECTIONS = "competing_detections"
+    LOW_SEED_SIGNIFICANCE = "low_seed_significance"  # no member pair clears the floor by 4 sigma
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,8 @@ def assess_track(
         flags.append(TrackQualityFlag.MISSING_EPOCHS)
     if alternatives:
         flags.append(TrackQualityFlag.COMPETING_DETECTIONS)
+    if not track.high_confidence:
+        flags.append(TrackQualityFlag.LOW_SEED_SIGNIFICANCE)
     outliers = ()
     if max_member_chi2 is not None and track.dof > 0:
         outliers = tuple(

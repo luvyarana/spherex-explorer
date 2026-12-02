@@ -53,13 +53,18 @@ def measure_light_curve_point(
     limit_sigma: float | None = None,
     correct_epsf: bool = False,
     data_release: str | None = None,
+    archive_id: str | None = None,
 ) -> LightCurvePoint:
-    """Measure an epoch. Supply the archive release to enable automatic comparison."""
+    """Measure an epoch. Supply the archive release to enable automatic comparison.
+
+    Pass the stored ``archive_id`` when the local file was renamed; it
+    defaults to the file name.
+    """
     path = Path(path)
     with fits.open(path, lazy_load_hdus=True) as hdus:
         midpoint = observation_midpoint(hdus["IMAGE"].header).utc
     fields = {
-        "archive_id": path.name.removesuffix(".fits"),
+        "archive_id": archive_id or path.name.removesuffix(".fits"),
         "plane_selector": "primary",
         "observation_time": midpoint,
         "passband_key": passband_key,
@@ -89,12 +94,7 @@ def measure_light_curve_point(
         else aperture.independent_pixel_uncertainty_ujy
     )
     comparison = None
-    if (
-        data_release
-        and limit is None
-        and aperture.wavelength_um is not None
-        and aperture.bandwidth_um is not None
-    ):
+    if data_release and aperture.wavelength_um is not None and aperture.bandwidth_um is not None:
         detector, calibration = exposure_identity(path)
         if "unknown" not in calibration.split("/"):
             comparison = SpectralMeasurement(
@@ -136,7 +136,7 @@ class LightCurve:
 
 
 def assemble_light_curve(points: Iterable[LightCurvePoint]) -> LightCurve:
-    """Group explicit keys and measured epochs with pairwise A20 compatibility.
+    """Group explicit keys, measurements, and limits with pairwise A20 compatibility.
 
     Keep masked and uncovered epochs in time order. Missing passband metadata
     leaves a point unassigned, so it cannot be mistaken for a comparable sample.
@@ -147,7 +147,10 @@ def assemble_light_curve(points: Iterable[LightCurvePoint]) -> LightCurve:
     for point in sorted(points, key=lambda p: (p.observation_time, p.archive_id, p.plane_selector)):
         if point.passband_key:
             groups[point.passband_key].append(point)
-        elif point.status is LightCurveStatus.MEASURED and point.comparison_measurement is not None:
+        elif (
+            point.status in (LightCurveStatus.MEASURED, LightCurveStatus.UPPER_LIMIT)
+            and point.comparison_measurement is not None
+        ):
             for members in automatic:
                 if all(
                     compatibility(
@@ -162,7 +165,7 @@ def assemble_light_curve(points: Iterable[LightCurvePoint]) -> LightCurve:
         else:
             unassigned.append(point)
     for index, members in enumerate(automatic, start=1):
-        key = f"auto:{index}"
+        key = f"auto:{index:03d}"  # zero-padded so auto:010 sorts after auto:002
         while key in groups:
             key += ":auto"
         groups[key] = members

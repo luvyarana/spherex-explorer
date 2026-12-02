@@ -14,7 +14,6 @@ dependencies = [
     "astropy>=8.0.3",
     "numpy>=2.5.5",
     "photutils>=3.1.1",
-    "reproject>=0.21.0",
     "scipy>=1.18.1",
 ]
 
@@ -28,6 +27,7 @@ packages = ["workers/reduction/spherex_reduction"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+pythonpath = [".", "workers/reduction"]
 
 [tool.ruff]
 line-length = 100

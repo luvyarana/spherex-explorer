@@ -53,6 +53,10 @@ def test_fits_light_curve_preserves_measured_flux_and_gap_statuses(science_frame
     uncovered = measure_light_curve_point(clean.path, off_image, **options)
 
     assert measured.archive_id == "level2_clean"
+    stored = measure_light_curve_point(clean.path, center, archive_id="level2_stored", **options)
+    assert stored.archive_id == "level2_stored" and stored.flux_ujy == measured.flux_ujy
+    gap_stored = measure_light_curve_point(masked.path, center, archive_id="level2_m", **options)
+    assert gap_stored.archive_id == "level2_m"  # gaps keep the stored ID too
     assert measured.observation_time == Time("2025-08-03T06:28:00")
     assert measured.status is LightCurveStatus.MEASURED
     assert limit.status is LightCurveStatus.UPPER_LIMIT
@@ -137,7 +141,9 @@ def test_ophelia_corrected_flux_and_limit_share_provenance():
         annulus=(5, 9),
         correct_epsf=True,
         limit_sigma=3,
+        data_release="dr1",
     )
+    assert result.comparison_measurement.value_status == "measured"
     assert result.status is LightCurveStatus.UPPER_LIMIT
     assert result.flux_method == "epsf_corrected_aperture"
     assert result.flux_ujy == pytest.approx(6224.49, abs=0.1)
@@ -191,5 +197,13 @@ def test_automatic_groups_require_all_pairs_to_be_compatible():
     other_release = point("D", "2025-08-04", calibration="qr3/l2b-v27/1")
     limit = replace(second, status=LightCurveStatus.UPPER_LIMIT)
     curve = assemble_light_curve([other_release, third, second, first, limit])
-    assert tuple(curve.passbands.values()) == ((first, second), (third,), (other_release,))
-    assert curve.unassigned == (limit,)
+    assert tuple(curve.passbands.values()) == ((first, second, limit), (third,), (other_release,))
+    assert curve.unassigned == ()
+    assert list(curve.passbands) == ["auto:001", "auto:002", "auto:003"]
+
+    # with ten or more groups the labels still sort in creation (time) order
+    many = [point(f"R{k}", f"2025-08-{k + 1:02d}", calibration=f"rel{k}/l2b/1") for k in range(11)]
+    labels = list(assemble_light_curve(many).passbands)
+    assert labels == [f"auto:{k:03d}" for k in range(1, 12)]
+    firsts = [members[0].archive_id for members in assemble_light_curve(many).passbands.values()]
+    assert firsts == [f"R{k}" for k in range(11)]

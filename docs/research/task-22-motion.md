@@ -43,3 +43,11 @@ The July 30 fit returned Photutils flag 1 and the August 3 fit returned
 flag 8 with a convergence warning. The diagnostic rejected both fits and
 did not report a rate. This is a prediction-seeded feasibility check.
 It leaves blind association and the real-data operating range open.
+
+**Update (2 Dec, Luvya).** Flag 8 came from the ePSF normalization bug
+(fluxes 25× too high, fixed in PR #25); with the fix the August 3 fit is
+clean. With that fix, the 0.17″ astrometric floor (A12) and the spacecraft
+parallax term (Task 21), four of the five Ophelia D2 exposures now form one
+track: 23.28″/h, χ² 4.3 for 4 dof, distance 2.85 ± 0.68 AU. July 30 `0538_4`
+still fails (flag 1, masked at Ophelia). See the A14 worked example and
+`scripts/build_ophelia_packet.py`, which supersede this two-epoch check.

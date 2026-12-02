@@ -1,0 +1,236 @@
+{
+ "fits": [
+  {
+   "archive_id": "level2_2025W31_1A_0538_1D2_spx_l2b-v27-2026-222",
+   "fit_flags": 0,
+   "flux_ujy": 6714.325605904975,
+   "x_pixel": 1443.7232582911192,
+   "y_pixel": 1702.5648420494892
+  },
+  {
+   "archive_id": "level2_2025W31_1A_0538_2D2_spx_l2b-v27-2026-222",
+   "fit_flags": 0,
+   "flux_ujy": 6378.739894125779,
+   "x_pixel": 1443.5784907082877,
+   "y_pixel": 1587.418395627787
+  },
+  {
+   "archive_id": "level2_2025W31_1A_0538_4D2_spx_l2b-v27-2026-222",
+   "fit_flags": 1,
+   "flux_ujy": 6336.680426213652,
+   "x_pixel": 1441.911298190523,
+   "y_pixel": 1357.066851593419
+  },
+  {
+   "archive_id": "level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225",
+   "fit_flags": 0,
+   "flux_ujy": 6031.127579438757,
+   "x_pixel": 1129.1949288902529,
+   "y_pixel": 1228.2933735916188
+  },
+  {
+   "archive_id": "level2_2025W31_2A_0552_3D2_spx_l2b-v27-2026-225",
+   "fit_flags": 0,
+   "flux_ujy": 6039.925615039187,
+   "x_pixel": 1128.2655046705397,
+   "y_pixel": 997.4806916856296
+  }
+ ],
+ "distance_au": 2.8499930142011753,
+ "distance_uncertainty_au": 0.6751650077603237,
+ "packet": {
+  "format_version": "1.1",
+  "track_keys": [
+   "c6cd5e8796c2de47acd5ddfbc217312f",
+   "8bd669af1fb628047dfeb847bdc713e9",
+   "8df1ace851a0e7445126998698080831",
+   "84ef5a536b32ffb8cd92d3b5e9c77533"
+  ],
+  "rate_arcsec_per_hour": 23.283164721955767,
+  "position_angle_deg": 75.38306349499629,
+  "chi2": 4.303726663897981,
+  "dof": 4,
+  "flags": [],
+  "members": [
+   {
+    "key": "c6cd5e8796c2de47acd5ddfbc217312f",
+    "archive_id": "level2_2025W31_1A_0538_1D2_spx_l2b-v27-2026-222",
+    "plane_selector": "primary",
+    "observation_time_utc": "2025-07-30T21:01:55.154Z",
+    "x_pixel": 1443.7232582911192,
+    "y_pixel": 1702.5648420494892,
+    "ra_deg": 37.70167764774044,
+    "dec_deg": 12.115235272864926,
+    "sigma_ra_arcsec": 0.17653085919384384,
+    "sigma_dec_arcsec": 0.17416600002639795,
+    "ra_dec_corr": 0.008809058656952326,
+    "flux_ujy": 6714.325605904975,
+    "flux_uncertainty_ujy": 99.97914299179092,
+    "predicted": {
+     "ra_deg": 37.701708812205744,
+     "dec_deg": 12.115268933264879,
+     "covariance_arcsec2": [
+      [
+       0.015695812773834424,
+       -0.000221983891802252
+      ],
+      [
+       -0.0002219838918022503,
+       0.018036501529470037
+      ]
+     ]
+    },
+    "residual_east_arcsec": -0.10969325914337119,
+    "residual_north_arcsec": -0.12117744609445177,
+    "chi2": 0.8626464409337032,
+    "blend_group_size": null,
+    "inspection": {
+     "x_pixel": 1443.7232582911192,
+     "y_pixel": 1702.5648420494892,
+     "on_image": true,
+     "flags": [
+      "MP_SOURCE"
+     ],
+     "rejected": false,
+     "fits_uri": "/Users/luvyarana/Downloads/mast data/dr1/level2_2025W31_1A_0538_1D2_spx_l2b-v27-2026-222.fits",
+     "sha256": "936429990e09ea2a83d44a0c5b0a22c8bc766411a4a0d32396f9a1707372d561"
+    }
+   },
+   {
+    "key": "8bd669af1fb628047dfeb847bdc713e9",
+    "archive_id": "level2_2025W31_1A_0538_2D2_spx_l2b-v27-2026-222",
+    "plane_selector": "primary",
+    "observation_time_utc": "2025-07-30T21:04:04.085Z",
+    "x_pixel": 1443.5784907082877,
+    "y_pixel": 1587.418395627787,
+    "ra_deg": 37.70198592901764,
+    "dec_deg": 12.115236212003177,
+    "sigma_ra_arcsec": 0.17721374347112245,
+    "sigma_dec_arcsec": 0.17458007469900957,
+    "ra_dec_corr": 0.009789954976336787,
+    "flux_ujy": 6378.739894125779,
+    "flux_uncertainty_ujy": 100.86874450564372,
+    "predicted": {
+     "ra_deg": 37.70195452072206,
+     "dec_deg": 12.115202367308536,
+     "covariance_arcsec2": [
+      [
+       0.015682308466184753,
+       -0.00022559319328987852
+      ],
+      [
+       -0.00022559319328987928,
+       0.018062070749417864
+      ]
+     ]
+    },
+    "residual_east_arcsec": 0.11055138744629633,
+    "residual_north_arcsec": 0.1218410191982081,
+    "chi2": 0.8678004495712186,
+    "blend_group_size": null,
+    "inspection": {
+     "x_pixel": 1443.5784907082877,
+     "y_pixel": 1587.418395627787,
+     "on_image": true,
+     "flags": [
+      "MP_SOURCE"
+     ],
+     "rejected": false,
+     "fits_uri": "/Users/luvyarana/Downloads/mast data/dr1/level2_2025W31_1A_0538_2D2_spx_l2b-v27-2026-222.fits",
+     "sha256": "ef132c6dfaa9c82e8030e87e6b7264b1c8cbb7cc87f50575f25fbdc98382a915"
+    }
+   },
+   {
+    "key": "8df1ace851a0e7445126998698080831",
+    "archive_id": "level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225",
+    "plane_selector": "primary",
+    "observation_time_utc": "2025-08-03T06:28:00.796Z",
+    "x_pixel": 1129.1949288902529,
+    "y_pixel": 1228.2933735916188,
+    "ra_deg": 38.22315881078144,
+    "dec_deg": 12.247995851398338,
+    "sigma_ra_arcsec": 0.17871237824362943,
+    "sigma_dec_arcsec": 0.1759747931541183,
+    "ra_dec_corr": 0.010505246448073224,
+    "flux_ujy": 6031.127579438757,
+    "flux_uncertainty_ujy": 92.64832210796378,
+    "predicted": {
+     "ra_deg": 38.22310630699184,
+     "dec_deg": 12.247972141221934,
+     "covariance_arcsec2": [
+      [
+       0.01615598703183017,
+       -0.0016703608817734033
+      ],
+      [
+       -0.0016703608817734018,
+       0.027583176231194592
+      ]
+     ]
+    },
+    "residual_east_arcsec": 0.1845631429396235,
+    "residual_north_arcsec": 0.0857169682757899,
+    "chi2": 1.293386660017458,
+    "blend_group_size": null,
+    "inspection": {
+     "x_pixel": 1129.1949288902529,
+     "y_pixel": 1228.2933735916188,
+     "on_image": true,
+     "flags": [
+      "MP_SOURCE"
+     ],
+     "rejected": false,
+     "fits_uri": "/Users/luvyarana/Downloads/mast data/dr1/level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits",
+     "sha256": "42583d0efe95e50e62e305eabc9c99c2f6abedb7dde5b389274a5de7104a6916"
+    }
+   },
+   {
+    "key": "84ef5a536b32ffb8cd92d3b5e9c77533",
+    "archive_id": "level2_2025W31_2A_0552_3D2_spx_l2b-v27-2026-225",
+    "plane_selector": "primary",
+    "observation_time_utc": "2025-08-03T06:32:18.658Z",
+    "x_pixel": 1128.2655046705397,
+    "y_pixel": 997.4806916856296,
+    "ra_deg": 38.22355230897192,
+    "dec_deg": 12.247807388443768,
+    "sigma_ra_arcsec": 0.1778618714801169,
+    "sigma_dec_arcsec": 0.17501517331142263,
+    "ra_dec_corr": 0.011026067313180277,
+    "flux_ujy": 6039.925615039187,
+    "flux_uncertainty_ujy": 91.41936912412449,
+    "predicted": {
+     "ra_deg": 38.22360429473732,
+     "dec_deg": 12.24783086105408,
+     "covariance_arcsec2": [
+      [
+       0.016176246803749572,
+       -0.0016225372311321265
+      ],
+      [
+       -0.0016225372311321254,
+       0.027318232854937445
+      ]
+     ]
+    },
+    "residual_east_arcsec": -0.18274219052295848,
+    "residual_north_arcsec": -0.08485847634847232,
+    "chi2": 1.2798931133756009,
+    "blend_group_size": null,
+    "inspection": {
+     "x_pixel": 1128.2655046705397,
+     "y_pixel": 997.4806916856296,
+     "on_image": true,
+     "flags": [
+      "MP_SOURCE"
+     ],
+     "rejected": false,
+     "fits_uri": "/Users/luvyarana/Downloads/mast data/dr1/level2_2025W31_2A_0552_3D2_spx_l2b-v27-2026-225.fits",
+     "sha256": "364d12fbff475aacbe4b4b96241e0ec3f197071df9ac301514d9b04c7d1f1792"
+    }
+   }
+  ],
+  "alternatives": [],
+  "unresolved_alternatives": [],
+  "missing_epochs": []
+ }
+}

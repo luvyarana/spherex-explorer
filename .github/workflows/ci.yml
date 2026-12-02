@@ -34,8 +34,25 @@ jobs:
       - name: Ruff format check
         run: uv run ruff format --check .
 
+      # Real public SPHEREx products for the tests that need them, fetched once and
+      # cached; each is checked against a pinned SHA-256. If IRSA is unreachable
+      # on a cache miss, those tests skip (the step shows as failed, not the job).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/spherex-data
+          key: spherex-real-data-${{ hashFiles('scripts/fetch_test_data.py') }}
+
+      - name: Fetch real SPHEREx test data
+        continue-on-error: true
+        run: uv run python scripts/fetch_test_data.py /home/runner/spherex-data
+
       - name: Pytest
-        run: uv run pytest
+        env:
+          SPHEREX_SAMPLE_FITS: /home/runner/spherex-data/level2_2025W17_4B_0001_1D2_spx_l2b-v20-2025-240.fits
+          SPHEREX_SAMPLE_FITS_2: /home/runner/spherex-data/level2_2025W17_4B_0001_2D2_spx_l2b-v20-2025-240.fits
+          SPHEREX_OPHELIA_DR1_FITS: /home/runner/spherex-data/level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits
+          SPHEREX_OPHELIA_DR1_DIR: /home/runner/spherex-data
+        run: uv run pytest -ra
 
   frontend:
     name: Frontend lint, format and build
@@ -68,7 +85,7 @@ jobs:
   database:
     name: Database schema tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     # A throwaway PostgreSQL 17 container that exists only for this job.
     services:
       postgres:
@@ -138,6 +155,22 @@ jobs:
 
       - name: Check the ER diagram (v2 + v2.1 + v2.2) and the live database agree
         run: python3 check_consistency.py --mmd SPHEREx_ER_v2.mmd
+
+      # The Python database tests (ingest, footprints, API IDs, exports) skip
+      # without SPHEREX_TEST_DATABASE_URL; here they run on the v2.2 database.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.9.7"
+
+      - name: Python database integration tests
+        working-directory: ${{ github.workspace }}
+        env:
+          SPHEREX_TEST_DATABASE_URL: postgresql://spherex:ci-only-throwaway@localhost:5432/spherex_schema_test
+        run: |
+          uv sync --locked
+          uv run --with asyncpg==0.32.0 pytest -ra tests/test_persistence_integration.py \
+            tests/test_ingest_integration.py tests/test_footprint_store.py \
+            tests/test_api_store.py tests/test_measurement_export.py
 
       - name: Upgrade legacy v1 rows (failed jobs with no error text)
         env:
