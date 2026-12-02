@@ -46,6 +46,11 @@ STATIONARY_CHI2 = 11.8
 GATE_CHI2 = 11.8
 #: A fixed source repeats in at least this many other epochs.
 FIXED_PARTNER_EPOCHS = 2
+#: A candidate is high-confidence when some pair of its members has a rate that
+#: clears the rate floor by this many sigma (agreed with Sainy on PR #23, from the
+#: A15 stationary controls). Below it the candidate is kept and flagged for review,
+#: never dropped: 3 sigma barely reduced false tracks, 4 sigma cut them sharply.
+SEED_SIGNIFICANCE_SIGMA = 4.0
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,7 @@ class TrackCandidate:
     dof: int
     missing_epochs: tuple[str, ...]  # archive ids of epochs with no detection in the gate
     alternatives: dict[str, tuple[str, ...]] = field(default_factory=dict)  # epoch -> other keys
+    high_confidence: bool = True  # some member pair clears the rate floor by 4 sigma
 
     @property
     def keys(self) -> frozenset[str]:
@@ -192,6 +198,20 @@ def fit_track(plane: TangentPlane, members: list[EpochDetection], t0: EpochDetec
         normal[4, 4] += INVERSE_DISTANCE_PRIOR_SIGMA**-2  # the prior stands in for a 5th datum
     cov = np.linalg.inv(normal)
     return TrackFit(plane, t0.observation_time, cov @ rhs, cov)
+
+
+def clears_rate_floor(
+    a: EpochDetection, b: EpochDetection, rates: RateWindow, sigma: float = SEED_SIGNIFICANCE_SIGMA
+) -> bool:
+    """Whether the pair's speed minus ``sigma`` times its largest rate uncertainty
+    still reaches the rate floor: the motion is clearly not noise on a fixed source."""
+    hours = abs(hours_between(b, a))
+    if hours == 0:
+        return False
+    offset, _ = _offset_chi2(a, b)
+    rate_cov = (a.sky_covariance_arcsec2 + b.sky_covariance_arcsec2) / hours**2
+    sigma_max = float(np.sqrt(np.linalg.eigvalsh(rate_cov)[-1]))
+    return float(np.hypot(*offset)) / hours - sigma * sigma_max >= rates.min_arcsec_per_hour
 
 
 def _offset_chi2(a: EpochDetection, b: EpochDetection) -> tuple[np.ndarray, float]:
@@ -318,7 +338,8 @@ def _extend(a, b, epochs, order, times, rates: RateWindow) -> TrackCandidate | N
         total += chi2
     dof = 2 * len(members) - 4  # the inverse-distance prior balances its own parameter
     angle = float(np.degrees(np.arctan2(v[0], v[1])) % 360)  # east of north
+    confident = any(clears_rate_floor(x, y, rates) for x, y in combinations(members, 2))
     return TrackCandidate(
         tuple(scored_members), rate, angle, total, dof, tuple(missing),
-        {k: alt for k, alt in alternatives.items() if alt},
+        {k: alt for k, alt in alternatives.items() if alt}, confident,
     )  # fmt: skip
