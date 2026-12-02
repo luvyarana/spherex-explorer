@@ -192,3 +192,22 @@ def test_real_pair_meets_the_limits_both_ways():
         assert gate.heldout_rms_after < MAX_HELDOUT_RMS_PIX
         assert gate.n_heldout > 50
         assert np.hypot(*gate.offset) < 0.05  # the WCS alone is already good
+
+
+def test_a_few_outlier_stars_do_not_close_the_gate():
+    from spherex_reduction.residual_alignment import StarResidual, decide
+
+    rng = np.random.default_rng(11)
+    stars = []
+    for k in range(40):
+        dx, dy = rng.normal(0.25, 0.03), rng.normal(-0.1, 0.03)  # a real shift plus noise
+        if k in (5, 17, 29):  # three held-out stars blended or hit: 1 px off
+            dx += 1.0
+        stars.append(StarResidual(10.0 + k, 20.0, 10.0 + k, 20.0, 10.0 + k + dx, 20.0 + dy,
+                                  100.0 - k, held_out=bool(k % 2)))  # fmt: skip
+    gate = decide(stars)
+    assert gate.open, gate
+    assert gate.offset == pytest.approx((0.25, -0.1), abs=0.02)
+    assert (
+        gate.heldout_rms_after < 0.06 and gate.heldout_max_after > 0.9
+    )  # the outliers stay visible

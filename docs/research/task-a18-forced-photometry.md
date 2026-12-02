@@ -22,6 +22,27 @@ still carry a finite flux and the limit is absent.
 A project-wide rule for when to report limits and which multiplier to use
 is still open. Track-following measurements require validated track positions.
 
+`measure_track_position(path, position_at, ...)` evaluates a caller-supplied
+trajectory at the IMAGE header's UTC exposure midpoint and reuses
+`measure_fixed_position`. It returns the evaluated time and sky position
+alongside the signed aperture measurement and optional limit. The prediction
+must be one finite scalar `SkyCoord`. The caller validates the trajectory's
+time range; this helper does not fit a trajectory or correct for trailing.
+Typed aperture failures propagate for the storage layer to map to gaps.
+
+### Real-file wrapper check
+
+On the cached full Ophelia D2 files, calling the wrapper with the tabulated
+MOST coordinates and radius 2.5 px / annulus 5–9 px preserves `masked` for
+July 30 `0538_4`. August 3 `0552_1` returns signed aperture flux
+6,138.88 µJy and an optional 3σ limit of 6,522.29 µJy, evaluated at
+`DATE-AVG = 2025-08-03T06:28:00.796` UTC.
+
+This is an interface and real-file measurement check using constant
+coordinate callbacks. The tabulated MOST coordinates are exposure-start
+positions, so it does not validate a midpoint ephemeris, trajectory accuracy,
+or physical upper-limit coverage for this detected source.
+
 ## DR1 blank-sky check
 
 The repository's `scripts/check_blank_sky.py` accepts the full Level 2 FITS

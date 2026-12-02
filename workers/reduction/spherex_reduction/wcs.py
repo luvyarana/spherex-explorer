@@ -119,3 +119,17 @@ def wavelength_at(wave_wcs: WCS, x: float, y: float) -> tuple[float, float] | No
     ):
         return None
     return wavelength, bandwidth
+
+
+def observer_position_km(header: fits.Header) -> tuple[float, float, float] | None:
+    """Spacecraft position (km, geocentric) at the exposure midpoint, or None.
+
+    Level 2 IMAGE headers carry X_SC, Y_SC, Z_SC with XYZ_SC_SYSTEM = GEOCENTER.
+    """
+    if header.get("XYZ_SC_SYSTEM") != "GEOCENTER":
+        return None
+    try:
+        position = tuple(float(header[k]) for k in ("X_SC", "Y_SC", "Z_SC"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return position if np.all(np.isfinite(position)) else None

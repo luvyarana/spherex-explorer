@@ -10,6 +10,7 @@ import pytest
 from spherex_reduction.persistence import (
     ComparisonInput,
     ObservationRow,
+    insert_artifact,
     insert_comparison,
     insert_observation,
 )
@@ -66,6 +67,27 @@ def test_observation_and_comparison_round_trip():
                 (record.archive_id, record.sha256, "primary", index)
                 for index, record in enumerate(records, start=1)
             ]
+            # a job-level difference image, then the database's own checks
+            artifact_id = await insert_artifact(
+                db, job_id, "difference_fits", f"jobs/{prefix}/diff.fits", sha256="c" * 64
+            )
+            row = await db.fetchrow(
+                "SELECT job_id, observation_id, plane_selector, artifact_type, sha256"
+                " FROM processing_artifact WHERE artifact_id = $1",
+                artifact_id,
+            )
+            assert tuple(row) == (job_id, None, "primary", "difference_fits", "c" * 64)
+            for index, (kind, checksum) in enumerate(
+                (("not_a_type", None), ("difference_fits", "not-hex"))
+            ):
+                uri = f"jobs/{prefix}/bad-{index}.fits"
+                with pytest.raises(asyncpg.CheckViolationError):
+                    async with db.transaction():
+                        await insert_artifact(db, job_id, kind, uri, sha256=checksum)
+            with pytest.raises(asyncpg.ForeignKeyViolationError):
+                async with db.transaction():
+                    await insert_artifact(db, job_id, "variance_fits", f"jobs/{prefix}/v.fits",
+                                          observation_id=-1)  # fmt: skip
             parameters = {"integration_case": prefix}
             with pytest.raises(asyncpg.ForeignKeyViolationError):
                 await insert_comparison(
