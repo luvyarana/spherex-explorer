@@ -8,6 +8,7 @@ from astropy.coordinates import SkyCoord
 
 from scripts.validate_motion_image_injections import _cutout
 from scripts.validate_motion_sensitivity import _detection, _seed_clears_rate_floor, run
+from scripts.validate_motion_stationary_density import run as run_stationary_density
 from spherex_reduction.preprocessing import PreprocessedImage
 from spherex_reduction.quality import NoiseArrays
 
@@ -60,3 +61,15 @@ def test_real_image_cutout_injection_is_found_by_the_production_detector():
     detections, x0, y0 = _cutout(image, 15.3, 15.6, 6)
 
     assert any(np.hypot(d.peak_x + x0 - 15.3, d.peak_y + y0 - 15.6) <= 2 for d in detections)
+
+
+def test_stationary_density_smoke(tmp_path):
+    output = tmp_path / "density.csv"
+    run_stationary_density(output, source_counts=(4,), trials=1)
+
+    with output.open(newline="") as stream:
+        (row,) = csv.DictReader(stream)
+    assert row["seed"] == "15018"
+    assert row["stationary_sources_per_epoch"] == "4"
+    assert row["trials"] == "1"
+    assert int(row["fields_with_false_tracks"]) == bool(int(row["total_false_tracks"]))
