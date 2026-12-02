@@ -6,26 +6,46 @@ same way and on the same flux scale:
 
 1. **PSF.** The FWHM of isolated common stars (A11's star list) is measured
    in both images by a 2-D Gaussian fit. If the median FWHMs agree within
-   ``PSF_TOLERANCE``, no kernel is applied. Otherwise the sharper image is
-   convolved with a Gaussian of sigma sqrt(sigma_broad^2 - sigma_sharp^2), so
-   both reach the broader PSF. Its variance is convolved with the squared
-   kernel, and any pixel whose kernel footprint touches a masked pixel is
-   masked. The kernel and its noise-correlation factor are recorded.
+   ``PSF_TOLERANCE``, no kernel is applied. Otherwise a pixel kernel K, every
+   value free, is fitted by linear least squares so that sharp * K matches
+   the broader image on the training stars' stamps (each stamp with its own
+   background), normalised to sum 1 and applied to the sharper image. Its
+   half-width is 2 sigma of the Gaussian that would bridge the two FWHMs, at
+   least 1 pixel (3 x 3). Unlike a Gaussian, it reproduces the blur that
+   bilinear resampling gives an undersampled star (task 13) and a lopsided
+   PSF. Its variance is convolved with K^2. A pixel becomes unusable when a
+   masked pixel lies under kernel values of at least ``KERNEL_WEIGHT_FLOOR``
+   of the peak. The kernel, an equivalent Gaussian sigma (its second moment)
+   and its noise-correlation factor are recorded.
 2. **Scale and background.** The flux scale k (B = k A) is a weighted
    least-squares fit through the origin to aperture fluxes of the training
    stars, with local annulus backgrounds; its uncertainty comes from the
    fit scatter. The background offset c is the median of B - kA over sky
    pixels.
-3. **Gate.** On the held-out stars, the difference must leave at most
+3. **Model error.** SPHEREx stars are about one pixel wide, so two exposures
+   that sample a star at different sub-pixel positions cannot be made
+   identical by any kernel: resampling loses that information. The leftover
+   looks like a small position jitter, so it is modelled the way difference
+   imaging models astrometric noise (Zackay, Ofek & Gal-Yam 2016), taken to
+   second order so star peaks are covered too: an extra variance
+   sigma_m^2 |grad(kA')|^2 + sigma_m^4 ((tr H)^2/4 + |H|^2/2) per pixel, H the
+   Hessian of kA' (``model_error_variance``). sigma_m (pixels) is fitted on
+   the training stars so that their median reduced chi-square is 1, and it
+   may not exceed ``MAX_MODEL_ERROR_PIX``. Task 16
+   adds the same term to the difference variance.
+4. **Gate.** On the held-out stars, the difference must leave at most
    ``MAX_FLUX_BIAS`` of the star's flux (median) and a median reduced
-   chi-square of at most ``MAX_RESIDUAL_CHI2`` in a 7 x 7 box. Stationary
+   chi-square (noise plus model error) of at most ``MAX_RESIDUAL_CHI2`` in a
+   7 x 7 box, in every image quadrant with enough held-out stars (one
+   sigma_m could otherwise hide a PSF that is wrong in one part). Stationary
    sources injected into both images with each image's own PSF must
    cancel to within ``MAX_INJECTION_BIAS``. Otherwise subtraction is
    disabled, with a reason.
 
-shortcut: the PSF is modelled as a circular Gaussian, while SPHEREx's
-embedded ePSF varies across the detector; use the ePSF zones (epsf.py) when
-held-out residuals on real matched pairs show the Gaussian is not enough.
+shortcut: one kernel and one sigma_m for the whole image, while SPHEREx's ePSF
+varies across the detector. The sigma_m cap and the quadrant check close the gate on gross
+changes; milder ones are absorbed by a larger sigma_m, which lowers the
+sensitivity near stars. Fit per ePSF zone (epsf.py) when that cost matters.
 """
 
 from __future__ import annotations
@@ -47,6 +67,10 @@ MAX_FLUX_BIAS = 0.02  # median held-out residual flux / star flux
 MAX_RESIDUAL_CHI2 = 3.0  # median held-out reduced chi-square in the star box
 MAX_INJECTION_BIAS = 0.02  # median injected residual flux / injected flux
 MIN_HELDOUT_STARS = 10
+STAMP_HALF = 5  # 11 x 11 broad-image stamp per training star for the kernel fit
+KERNEL_WEIGHT_FLOOR = 0.01  # kernel pixels below this fraction of the peak do not grow masks
+MIN_QUADRANT_STARS = 5  # held-out stars a quadrant needs for its own chi-square
+MAX_MODEL_ERROR_PIX = 0.40  # sampling loss alone gives <= 0.20 px; a real PSF mismatch >= 0.75
 N_INJECTIONS = 40
 INJECTION_SEED = 14
 
@@ -57,6 +81,7 @@ class MatchReason(StrEnum):
     PSF_FIT_FAILED = "psf_fit_failed"
     FLUX_RESIDUAL_TOO_LARGE = "flux_residual_too_large"
     PSF_RESIDUAL_TOO_LARGE = "psf_residual_too_large"
+    MODEL_ERROR_TOO_LARGE = "model_error_too_large"
     INJECTION_BIAS_TOO_LARGE = "injection_bias_too_large"
 
 
@@ -79,7 +104,8 @@ class MatchResult:
     scale_uncertainty: float | None
     background_offset: float | None  # c, science units
     heldout_flux_bias: float | None
-    heldout_residual_chi2: float | None
+    heldout_residual_chi2: float | None  # with the model-error variance included
+    model_error_pix: float | None  # sigma_m of the model-error term
     injection_bias: float | None
     n_training: int
     n_heldout: int
@@ -92,6 +118,7 @@ class MatchResult:
             "max_residual_chi2": MAX_RESIDUAL_CHI2,
             "max_injection_bias": MAX_INJECTION_BIAS,
             "min_heldout_stars": MIN_HELDOUT_STARS,
+            "max_model_error_pix": MAX_MODEL_ERROR_PIX,
         }
     )
 
@@ -112,6 +139,7 @@ class MatchResult:
             "background_offset": self.background_offset,
             "heldout_flux_bias": self.heldout_flux_bias,
             "heldout_residual_chi2": self.heldout_residual_chi2,
+            "model_error_pix": self.model_error_pix,
             "injection_bias": self.injection_bias,
             "n_training": self.n_training,
             "n_heldout": self.n_heldout,
@@ -139,11 +167,133 @@ def _fwhm(image: np.ndarray, x: float, y: float) -> float | None:
     return float(fwhm) if np.isfinite(fwhm) and 0.3 < fwhm < BOX else None
 
 
-def _gaussian_kernel(sigma: float) -> np.ndarray:
-    radius = max(1, int(np.ceil(4 * sigma)))
-    yy, xx = np.mgrid[-radius : radius + 1, -radius : radius + 1]
-    k = np.exp(-(xx**2 + yy**2) / (2 * sigma**2))
-    return k / k.sum()
+def model_error_variance(model: np.ndarray, sigma_pix: float) -> np.ndarray:
+    """Variance a random position jitter of sigma_m pixels adds to ``model``.
+
+    Expanding S(x + d) - S(x) to second order with d ~ N(0, sigma^2 I) gives
+    sigma^2 |grad S|^2 + sigma^4 ((tr H)^2 / 4 + |H|_F^2 / 2), H the Hessian:
+    the gradient covers star edges, the curvature covers star peaks, where
+    the gradient is zero. Unusable pixels take their nearest usable value first.
+    """
+    if sigma_pix == 0:
+        return np.zeros_like(model)
+    bad = ~np.isfinite(model)
+    if bad.any():  # nearest usable value, so a mask does not blank its neighbours
+        _, (iy, ix) = ndimage.distance_transform_edt(bad, return_indices=True)
+        model = model[iy, ix]
+    gy, gx = np.gradient(model)
+    hyy, hyx = np.gradient(gy)
+    hxy, hxx = np.gradient(gx)
+    trace2 = (hxx + hyy) ** 2
+    frob2 = hxx**2 + hyy**2 + hxy**2 + hyx**2
+    return sigma_pix**2 * (gx**2 + gy**2) + sigma_pix**4 * (trace2 / 4 + frob2 / 2)
+
+
+def _box_chi2(diff, var, stars) -> list[float]:
+    """Reduced chi-square of the difference in each star's 7 x 7 box."""
+    out = []
+    for s in stars:
+        cut, _, _ = _box(diff, s.x_measured, s.y_measured)
+        vcut, _, _ = _box(var, s.x_measured, s.y_measured)
+        good = np.isfinite(cut) & np.isfinite(vcut) & (vcut > 0)
+        if good.sum() > 1:
+            out.append(float(np.sum(cut[good] ** 2 / vcut[good]) / good.sum()))
+    return out
+
+
+def _worst_quadrant_chi2(diff, var, heldout, shape) -> float | None:
+    """Largest per-quadrant median chi-square of the held-out stars.
+
+    One sigma_m is fitted for the whole image, so a PSF that is fine in one
+    part and wrong in another could hide in an all-image median. Quadrants
+    with fewer than ``MIN_QUADRANT_STARS`` held-out stars are skipped; with
+    none usable, the all-image median is used.
+    """
+    ny, nx = shape
+    medians = []
+    for top in (True, False):
+        for left in (True, False):
+            here = [
+                s
+                for s in heldout
+                if (s.y_measured < ny / 2) == top and (s.x_measured < nx / 2) == left
+            ]
+            chi2 = _box_chi2(diff, var, here) if len(here) >= MIN_QUADRANT_STARS else []
+            if chi2:
+                medians.append(float(np.median(chi2)))
+    if medians:
+        return max(medians)
+    chi2 = _box_chi2(diff, var, heldout)
+    return float(np.median(chi2)) if chi2 else None
+
+
+def _fit_model_error(diff, var, model, training) -> float | None:
+    """sigma_m giving the training stars a median reduced chi-square of 1 (0 if noise suffices)."""
+    chi2 = lambda sig: np.median(  # noqa: E731
+        _box_chi2(diff, var + model_error_variance(model, sig), training) or [np.nan]
+    )
+    if not np.isfinite(chi2(0.0)):
+        return None
+    if chi2(0.0) <= 1.0:
+        return 0.0
+    lo, hi = 0.0, 1.0  # pixels; beyond this the gate closes anyway
+    if chi2(hi) > 1.0:
+        return hi
+    for _ in range(30):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if chi2(mid) > 1.0 else (lo, mid)
+    return hi
+
+
+def _fit_pixel_kernel(sharp: AlignedImage, broad: AlignedImage, xy, h: int) -> np.ndarray | None:
+    """Pixel kernel K, sum 1, with ndimage.convolve(sharp, K) ~ broad on the star stamps."""
+    r = STAMP_HALF
+    n = 2 * h + 1
+    ny, nx = sharp.science.shape
+    rows, rhs, weights, star_of_row = [], [], [], []
+    for x, y in xy:
+        cx, cy = int(round(x)), int(round(y))
+        if not (r + h <= cx < nx - r - h and r + h <= cy < ny - r - h):
+            continue
+        outer = np.s_[cy - r - h : cy + r + h + 1, cx - r - h : cx + r + h + 1]
+        inner = np.s_[cy - r : cy + r + 1, cx - r : cx + r + 1]
+        big = np.where(sharp.valid[outer], sharp.science[outer], np.nan)
+        b = np.where(broad.valid[inner], broad.science[inner], np.nan).ravel()
+        var = broad.variance
+        w = 1 / np.sqrt(var[inner].ravel()) if var is not None else np.ones(b.size)
+        # convolve flips: output[y, x] = sum K[j, i] * sharp[y + h - j, x + h - i]
+        design = np.stack([big[2 * h - j : 2 * h - j + 2 * r + 1,
+                               2 * h - i : 2 * h - i + 2 * r + 1].ravel()
+                           for j in range(n) for i in range(n)], axis=1)  # fmt: skip
+        # drop only the pixels a masked or bad value touches, not the whole star
+        use = np.isfinite(design).all(axis=1) & np.isfinite(b) & np.isfinite(w) & (w > 0)
+        if use.sum() < b.size // 2:
+            continue
+        rows.append(design[use])
+        rhs.append(b[use])
+        weights.append(w[use])
+        star_of_row.append(np.full(use.sum(), len(rows) - 1))
+    if len(rows) < 3:
+        return None
+    design = np.concatenate(rows)
+    stars = np.concatenate(star_of_row)
+    background = np.zeros((design.shape[0], len(rows)))
+    background[np.arange(design.shape[0]), stars] = 1.0  # each stamp its own sky level
+    design = np.concatenate([design, background], axis=1)
+    w = np.concatenate(weights)
+    coef, *_ = np.linalg.lstsq(design * w[:, None], np.concatenate(rhs) * w, rcond=None)
+    k = coef[: n * n].reshape(n, n)
+    total = k.sum()
+    return k / total if np.isfinite(total) and total > 0 else None
+
+
+def _moment_sigma(k: np.ndarray) -> float:
+    """Equivalent Gaussian sigma of a kernel: sqrt(second moment / 2), about its centroid."""
+    h = k.shape[0] // 2
+    yy, xx = np.mgrid[-h : h + 1, -h : h + 1]
+    mx, my = np.sum(k * xx), np.sum(k * yy)
+    m2 = np.sum(k * ((xx - mx) ** 2 + (yy - my) ** 2))
+    return float(np.sqrt(max(m2, 0.0) / 2))
 
 
 def _convolve(image: AlignedImage, kernel: np.ndarray) -> AlignedImage:
@@ -154,8 +304,8 @@ def _convolve(image: AlignedImage, kernel: np.ndarray) -> AlignedImage:
         variance = ndimage.convolve(
             np.where(valid, image.variance, 0.0), kernel**2, mode="constant"
         )
-    # a pixel is usable only if its whole kernel footprint was
-    footprint = kernel > 0
+    # a pixel is usable only if every pixel under real kernel weight was
+    footprint = np.abs(kernel) >= KERNEL_WEIGHT_FLOOR * np.abs(kernel).max()
     still = ~ndimage.binary_dilation(~valid, structure=footprint, border_value=1)
     science = np.where(still, science, np.nan)
     if variance is not None:
@@ -209,11 +359,16 @@ def _match(grid, a, b, stars, fwhm_a, fwhm_b):
         kernel = MatchKernel(None, 0.0, None, 1.0)
         ma, mb = a, b
     else:
-        sharp, broad = sorted((fwhm_a, fwhm_b))
-        sigma = float(np.sqrt(broad**2 - sharp**2) / FWHM_PER_SIGMA)
-        k = _gaussian_kernel(sigma)
         target_is_sharp = fwhm_b < fwhm_a
-        kernel = MatchKernel("target" if target_is_sharp else "reference", sigma, k,
+        sharp, broad = (b, a) if target_is_sharp else (a, b)
+        # half-width 2 sigma of the Gaussian bridging the two FWHMs, at least 3 x 3
+        sigma = np.sqrt(abs(fwhm_a**2 - fwhm_b**2)) / FWHM_PER_SIGMA
+        half = max(1, int(np.ceil(2 * sigma)))
+        k = _fit_pixel_kernel(sharp, broad, [(s.x_ref, s.y_ref) for s in stars if not s.held_out],
+                              half)  # fmt: skip
+        if k is None:
+            return MatchKernel(None, 0.0, None, 1.0), a, b, None, None, None
+        kernel = MatchKernel("target" if target_is_sharp else "reference", _moment_sigma(k), k,
                              float(np.sqrt(np.sum(k**2))))  # fmt: skip
         ma, mb = (a, _convolve(b, k)) if target_is_sharp else (_convolve(a, k), b)
     radius = 1.5 * max(fwhm_a, fwhm_b)
@@ -248,7 +403,8 @@ def match_psf_and_scale(grid: Grid, reference: AlignedImage, target: AlignedImag
         defaults = dict(fwhm_reference_pix=None, fwhm_target_pix=None,
                         kernel=MatchKernel(None, 0.0, None, 1.0), scale=None,
                         scale_uncertainty=None, background_offset=None, heldout_flux_bias=None,
-                        heldout_residual_chi2=None, injection_bias=None)  # fmt: skip
+                        heldout_residual_chi2=None, model_error_pix=None,
+                        injection_bias=None)  # fmt: skip
         defaults.update(values)
         return MatchResult(False, reason, n_training=nt, n_heldout=nh, **defaults)
 
@@ -276,21 +432,23 @@ def match_psf_and_scale(grid: Grid, reference: AlignedImage, target: AlignedImag
     if ma.variance is not None and mb.variance is not None:
         var = mb.variance + scale**2 * ma.variance
     radius = 1.5 * max(fwhm_a, fwhm_b)
-    bias, chi2 = [], []
+    bias = []
     for s in heldout:
         star = _aperture(mb.science, s.x_measured, s.y_measured, radius)
         left = _aperture(diff, s.x_measured, s.y_measured, radius)
         if np.isfinite(star) and star > 0 and np.isfinite(left):
             bias.append(left / star)
-        if var is not None:
-            cut, _, _ = _box(diff, s.x_measured, s.y_measured)
-            vcut, _, _ = _box(var, s.x_measured, s.y_measured)
-            good = np.isfinite(cut) & np.isfinite(vcut) & (vcut > 0)
-            if good.sum() > 1:
-                chi2.append(float(np.sum(cut[good] ** 2 / vcut[good]) / good.sum()))
+    model_error = residual_chi2 = None
+    if var is not None:
+        model = scale * ma.science
+        model_error = _fit_model_error(diff, var, model, training)
+        if model_error is not None:
+            residual_chi2 = _worst_quadrant_chi2(
+                diff, var + model_error_variance(model, model_error), heldout, diff.shape
+            )
     flux_bias = float(np.median(bias)) if bias else None
-    residual_chi2 = float(np.median(chi2)) if chi2 else None
-    found.update(heldout_flux_bias=flux_bias, heldout_residual_chi2=residual_chi2)
+    found.update(heldout_flux_bias=flux_bias, heldout_residual_chi2=residual_chi2,
+                 model_error_pix=model_error)  # fmt: skip
 
     # stationary injections: the same source in both images, each with its own PSF
     injection_bias = _injection_bias(grid, reference, target, stars, fwhm_a, fwhm_b, scale)
@@ -298,6 +456,8 @@ def match_psf_and_scale(grid: Grid, reference: AlignedImage, target: AlignedImag
 
     if flux_bias is None or abs(flux_bias) > MAX_FLUX_BIAS:
         return closed(MatchReason.FLUX_RESIDUAL_TOO_LARGE, **found)
+    if model_error is not None and model_error > MAX_MODEL_ERROR_PIX:
+        return closed(MatchReason.MODEL_ERROR_TOO_LARGE, **found)
     if residual_chi2 is not None and residual_chi2 > MAX_RESIDUAL_CHI2:
         return closed(MatchReason.PSF_RESIDUAL_TOO_LARGE, **found)
     if injection_bias is None or abs(injection_bias) > MAX_INJECTION_BIAS:

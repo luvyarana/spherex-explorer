@@ -4,9 +4,12 @@ Task 15 forms D = B - kA - c from matched inputs and releases no
 significance. This module:
 
 1. **Propagates the variance** pixel by pixel:
-   var(D) = var(B') + k^2 var(A') + (A' - sky)^2 sigma_k^2, where A' and B' are the
-   matched images (their variances already carry the PSF-matching kernel,
-   convolved with K^2) and sigma_k is the flux-scale uncertainty. The error of
+   var(D) = var(B') + k^2 var(A') + (A' - sky)^2 sigma_k^2 + model error,
+   where A' and B' are the matched images (their variances already carry the
+   PSF-matching kernel, convolved with K^2), sigma_k is the flux-scale
+   uncertainty and the model error is task 14's position jitter sigma_m
+   (``model_error_variance``): the sub-pixel sampling mismatch of
+   undersampled stars, at star edges and peaks. The error of
    the background offset c (a median over ~10^5 pixels) is negligible and left
    out.
 2. **Qualifies it on blank sky.** Pixels away from any source in either input
@@ -35,6 +38,7 @@ from astropy.io import fits
 from scipy import ndimage
 
 from .difference import DifferenceImage
+from .psf_matching import model_error_variance
 
 MAX_MEDIAN_Z = 0.10  # agreed in the Task 13 findings
 SCATTER_RANGE = (0.8, 1.25)  # robust scatter of blank-sky Z
@@ -96,7 +100,7 @@ class QualifiedDifference:
 
 
 def difference_variance(d: DifferenceImage) -> np.ndarray:
-    """var(B') + k^2 var(A') + (A' - sky)^2 sigma_k^2, NaN outside the valid pixels.
+    """var(B') + k^2 var(A') + (A' - sky)^2 sigma_k^2 + model error, NaN outside valid pixels.
 
     c is fitted after k as the median of B' - kA', so an error in k moves c
     too and the sky level cancels: only light above the sky carries k's error.
@@ -104,6 +108,7 @@ def difference_variance(d: DifferenceImage) -> np.ndarray:
     a, b = d.reference, d.target
     above_sky = a.science - np.nanmedian(a.science[d.valid])
     var = b.variance + d.scale**2 * a.variance + (above_sky * d.scale_uncertainty) ** 2
+    var = var + model_error_variance(d.scale * a.science, d.match.get("model_error_pix") or 0.0)
     return np.where(d.valid & np.isfinite(var) & (var > 0), var, np.nan)
 
 
