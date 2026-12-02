@@ -13,16 +13,10 @@ from services.api.contracts import (
     TrackDetail,
     TrackEpoch,
 )
+from spherex_reduction.track_quality import TrackQualityFlag
 
-# Bit order matches TrackQualityFlag in spherex_reduction.track_quality.
-_QUALITY_FLAGS = (
-    "outside_rate_window",
-    "poor_fit",
-    "member_outliers",
-    "provisional",
-    "missing_epochs",
-    "competing_detections",
-)
+# Bit i of candidate_track.quality_flags is the i-th TrackQualityFlag; new flags append.
+_QUALITY_FLAGS = tuple(str(flag) for flag in TrackQualityFlag)
 
 
 def decode_quality_flags(mask: int) -> list[str]:
@@ -47,7 +41,7 @@ SELECT ct.public_id AS track_id,
        rep.dec_deg
 FROM candidate_track ct
 JOIN LATERAL (
-    SELECT d.ra_deg, d.dec_deg, o.observation_time
+    SELECT d.ra_deg, d.dec_deg
     FROM track_detection td
     JOIN detection d ON d.detection_id = td.detection_id
     JOIN observation o ON o.observation_id = d.observation_id
@@ -66,16 +60,27 @@ WHERE ct.public_id = ANY($1::uuid[])
       JOIN comparison_job j USING (job_id)
       WHERE td.track_id = ct.track_id AND j.public_id = $3
   ))
-  AND ($4::timestamptz IS NULL OR rep.observation_time >= $4)
-  AND ($5::timestamptz IS NULL OR rep.observation_time < $5)
-  AND ($6::double precision IS NULL OR (
-      sin(radians(rep.dec_deg)) * sin(radians($7::double precision))
-      + cos(radians(rep.dec_deg)) * cos(radians($7::double precision))
-        * cos(radians(rep.ra_deg - $6))
-      >= cos(radians($8::double precision))
+  -- a moving object is somewhere else at every epoch: match on any member
+  AND (($4::timestamptz IS NULL AND $5::timestamptz IS NULL AND $6::double precision IS NULL)
+       OR EXISTS (
+      SELECT 1
+      FROM track_detection td
+      JOIN detection d ON d.detection_id = td.detection_id
+      JOIN observation o ON o.observation_id = d.observation_id
+      WHERE td.track_id = ct.track_id
+        AND ($4::timestamptz IS NULL OR o.observation_time >= $4)
+        AND ($5::timestamptz IS NULL OR o.observation_time < $5)
+        AND ($6::double precision IS NULL OR (
+            d.ra_deg IS NOT NULL AND d.dec_deg IS NOT NULL
+            AND sin(radians(d.dec_deg)) * sin(radians($7::double precision))
+                + cos(radians(d.dec_deg)) * cos(radians($7::double precision))
+                  * cos(radians(d.ra_deg - $6))
+                >= cos(radians($8::double precision))
+        ))
   ))
+  AND ($9::int IS NULL OR ct.quality_flags & $9 <> 0)
 ORDER BY ct.public_id
-LIMIT $9 OFFSET $10
+LIMIT $10 OFFSET $11
 """
 
 _TRACK = """
@@ -121,10 +126,7 @@ class PostgresCandidateRead:
         visible = await self._scope(authorization)
         if not visible:
             return CandidatePage(candidates=[])
-
-        # Fetch up to a bounded window when filtering by flag in Python.
-        fetch_limit = query.limit + 1 if query.flag is None else 1000
-        fetch_offset = query.offset if query.flag is None else 0
+        flag_bit = None if query.flag is None else 1 << _QUALITY_FLAGS.index(str(query.flag))
         rows = await self._db.fetch(
             _SEARCH,
             list(visible),
@@ -135,32 +137,22 @@ class PostgresCandidateRead:
             query.ra_deg,
             query.dec_deg,
             query.radius_deg,
-            fetch_limit,
-            fetch_offset,
+            flag_bit,
+            query.limit + 1,
+            query.offset,
         )
-        items: list[CandidateSummary] = []
-        for row in rows:
-            flags = decode_quality_flags(row["quality_flags"])
-            if query.flag is not None and query.flag not in flags:
-                continue
-            items.append(
+        return CandidatePage(
+            candidates=[
                 CandidateSummary(
                     track_id=row["track_id"],
                     position=SkyPosition(ra_deg=row["ra_deg"], dec_deg=row["dec_deg"]),
                     review_state=row["review_state"],
                     provisional=row["review_state"] in ("proposed", "under_review"),
-                    flags=flags,
+                    flags=decode_quality_flags(row["quality_flags"]),
                 )
-            )
-        if query.flag is not None:
-            page = items[query.offset : query.offset + query.limit]
-            has_more = len(items) > query.offset + query.limit
-        else:
-            page = items[: query.limit]
-            has_more = len(items) > query.limit
-        return CandidatePage(
-            candidates=page,
-            next_offset=query.offset + query.limit if has_more else None,
+                for row in rows[: query.limit]
+            ],
+            next_offset=query.offset + query.limit if len(rows) > query.limit else None,
         )
 
     async def get_track(self, track_id: UUID, authorization: str | None) -> TrackDetail | None:
@@ -199,7 +191,7 @@ class PostgresCandidateRead:
             and isfinite(sigma_ra)
             and isfinite(sigma_dec)
         ):
-            covariance = ((sigma_ra**2, 0.0), (0.0, sigma_dec**2))
+            covariance = ((sigma_ra**2, None), (None, sigma_dec**2))  # correlation not stored
 
         return TrackDetail(
             track_id=row["track_id"],

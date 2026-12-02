@@ -168,9 +168,10 @@ jobs:
           SPHEREX_TEST_DATABASE_URL: postgresql://spherex:ci-only-throwaway@localhost:5432/spherex_schema_test
         run: |
           uv sync --locked
-          uv run --with asyncpg==0.32.0 pytest -ra tests/test_persistence_integration.py \
+          uv run pytest -ra tests/test_persistence_integration.py \
             tests/test_ingest_integration.py tests/test_footprint_store.py \
-            tests/test_api_store.py tests/test_measurement_export.py
+            tests/test_api_store.py tests/test_measurement_export.py \
+            tests/test_api_postgres_integration.py tests/test_ingest_worker_integration.py
 
       - name: Upgrade legacy v1 rows (failed jobs with no error text)
         env:
