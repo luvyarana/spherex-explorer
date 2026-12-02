@@ -160,3 +160,52 @@ def test_uncalibrated_units_are_refused():
     observation.science_header["BUNIT"] = "DN"
     with pytest.raises(ValueError, match="surface brightness"):
         measure_sources(observation, [(50.0, 50.0)])
+
+
+def _two_zone_epsf(sigmas=(0.8, 1.8), centres=((40.0, 50.0), (260.0, 50.0)), oversampling=5):
+    """An EPSF extension with two zones of very different width, laid out like DR1."""
+    size = 41
+    half = (size - 1) / 2
+    yy, xx = np.mgrid[:size, :size]
+    stamps = []
+    for sigma in sigmas:
+        s = np.exp(-((xx - half) ** 2 + (yy - half) ** 2) / (2 * (sigma * oversampling) ** 2))
+        stamps.append(s / s.sum())
+    hdu = fits.BinTableHDU.from_columns(
+        [
+            fits.Column("XCENTER", "D", array=[c[0] for c in centres]),
+            fits.Column("YCENTER", "D", array=[c[1] for c in centres]),
+            fits.Column("BINX", "J", array=[0, 1]),
+            fits.Column("BINY", "J", array=[0, 0]),
+            fits.Column("EPSF", f"{size * size}D", dim=f"({size},{size})", array=stamps),
+        ],
+        name="EPSF",
+    )
+    hdu.header["OVSMPX"] = hdu.header["OVSMPY"] = oversampling
+    return hdu
+
+
+@pytest.mark.xfail(strict=True, reason="unscaled ePSF fits do not converge until PR #25")
+def test_each_source_is_fitted_with_its_own_epsf_zone():
+    from spherex_reduction.epsf import local_epsf
+
+    table = _two_zone_epsf()
+    shape = (100, 300)
+    yy, xx = np.mgrid[: shape[0], : shape[1]]
+    stars = [(40.3, 50.2), (260.6, 49.7)]  # one in each zone, same flux
+    science = sum(1000.0 * local_epsf(table, x, y).model(xx, yy) for x, y in stars)
+    header = fits.Header({"BUNIT": "MJy/sr", "CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN",
+                          "CRPIX1": 150, "CRPIX2": 50, "CRVAL1": 150.0, "CRVAL2": 30.0,
+                          "CDELT1": -6.2 / 3600, "CDELT2": 6.2 / 3600})  # fmt: skip
+    observation = FitsObservation(
+        science=science, variance=np.full(shape, 1e-6), flags=None,
+        primary_header=fits.Header(), science_header=header,
+        variance_header=fits.Header({"BUNIT": "MJy2/sr2"}), flags_header=None,
+    )  # fmt: skip
+    near, far = measure_sources(observation, stars, epsf=table)
+    assert near.fit_flags == 0 and far.fit_flags == 0
+    # one shared zone would fit one of the two with the wrong width
+    assert far.flux_ujy / near.flux_ujy == pytest.approx(1.0, rel=0.01)
+    for star, (x, y) in zip((near, far), stars, strict=True):
+        assert (star.x_pixel, star.y_pixel) == pytest.approx((x, y), abs=0.01)
+    assert near.group_id != far.group_id
