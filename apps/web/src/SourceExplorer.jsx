@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import MeasurementPlot from './MeasurementPlot.jsx'
 
 const products = [
   { endpoint: 'spectrum', label: 'Spectrum', field: 'samples' },
@@ -135,6 +136,11 @@ export default function SourceExplorer() {
               style={{ overflowX: 'auto' }}
             >
               <h3 id={endpoint}>{label}</h3>
+              <MeasurementPlot
+                rows={result.pages[index]}
+                spectrum={endpoint === 'spectrum'}
+              />
+
               <MeasurementTable rows={result.pages[index]} />
             </section>
           ))}
