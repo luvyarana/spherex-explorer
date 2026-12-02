@@ -16,6 +16,7 @@ from services.api.contracts import (
     MeasurementRequest,
     ObservationPage,
     ObservationQuery,
+    RunProvenance,
     SourcePage,
     SourceQuery,
 )
@@ -64,6 +65,12 @@ class ObservationSearchService(Protocol):
     ) -> ObservationPage: ...
 
 
+class ProvenanceService(Protocol):
+    """Read provenance after enforcing access to the run and its input metadata."""
+
+    async def get_provenance(self, run_id: UUID, authorization: str | None) -> RunProvenance: ...
+
+
 def create_app(
     probes: Mapping[str, Probe] | None = None,
     *,
@@ -71,6 +78,7 @@ def create_app(
     job_status: JobStatusService | None = None,
     source_search: SourceSearchService | None = None,
     observation_search: ObservationSearchService | None = None,
+    provenance: ProvenanceService | None = None,
 ) -> FastAPI:
     """Build an API; probes verify connectivity and a recent worker heartbeat."""
     checks = dict(probes or {})
@@ -153,6 +161,15 @@ def create_app(
         if source_search is None:
             raise HTTPException(503, detail={"code": "SOURCE_SEARCH_UNAVAILABLE"})
         return await source_search.search(query, authorization)
+
+    @app.get("/v1/provenance/{run_id}", response_model=RunProvenance)
+    async def read_provenance(
+        run_id: UUID,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> RunProvenance:
+        if provenance is None:
+            raise HTTPException(503, detail={"code": "PROVENANCE_SERVICE_UNAVAILABLE"})
+        return await provenance.get_provenance(run_id, authorization)
 
     @app.get("/health", tags=["Health"], deprecated=True)
     async def health_check() -> dict:

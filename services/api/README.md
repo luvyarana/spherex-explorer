@@ -89,3 +89,9 @@ capabilities. Time filtering includes the start and excludes the end.
 Region filtering uses bounding caps, so some returned footprints may miss
 the cone. Observations without spherical footprints are excluded from
 region searches. Pagination orders by exposure midpoint and public UUID.
+
+`GET /v1/provenance/{run_id}` reports recorded job inputs by observation UUID,
+archive ID and SHA-256. Pass `PostgresProvenance(db, authorize)` as
+`provenance`. The callback must authorize the run and its input metadata.
+The adapter returns 404 for a missing run and 409 when immutable input
+provenance is unavailable, including runs with no recorded input links.

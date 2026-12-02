@@ -147,3 +147,14 @@ class ObservationSummary(Contract):
 class ObservationPage(Contract):
     observations: list[ObservationSummary]
     next_offset: int | None = Field(default=None, ge=0)
+
+
+class ProvenanceInput(Contract):
+    observation_id: UUID
+    archive_id: str
+    sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
+
+
+class RunProvenance(Contract):
+    run_id: UUID
+    inputs: list[ProvenanceInput]
