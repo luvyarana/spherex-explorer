@@ -23,8 +23,17 @@ function SkyMap({ observations, selected, onSelect }) {
     ctx.fillStyle = '#101c30'
     ctx.fillRect(0, 0, 800, 400)
     ctx.strokeStyle = '#344862'
-    for (let x = 0; x <= 800; x += 100) ctx.strokeRect(x, 0, 0, 400)
-    for (let y = 0; y <= 400; y += 100) ctx.strokeRect(0, y, 800, 0)
+    ctx.font = '16px system-ui'
+    ctx.fillStyle = '#b8c8dc'
+    for (let x = 100; x < 800; x += 100) {
+      ctx.strokeRect(x, 0, 0, 400)
+      ctx.fillText(`${360 - (x * 360) / 800}°`, x + 4, 22)
+    }
+    ctx.fillText('RA 0°', 743, 22)
+    for (let y = 100; y < 400; y += 100) {
+      ctx.strokeRect(0, y, 800, 0)
+      ctx.fillText(`Dec ${90 - (y * 180) / 400}°`, 8, y - 6)
+    }
     for (const point of points) {
       ctx.beginPath()
       ctx.fillStyle = point.id === selected ? '#ffdc9b' : '#79dce9'
