@@ -43,7 +43,7 @@ Manifest file: `docs/research/data/task-40-demo-manifest.json` (verified local c
 
 ```sh
 SPHEREX_TEST_DATABASE_URL="postgresql://<user>@localhost:<port>/<db>" \
-PYTHONPATH=workers/reduction:. python -m scripts.run_classical_v1_demo \
+uv run python -m scripts.run_classical_v1_demo \
   --data-dir data/raw/ophelia \
   --output docs/research/data/task-40-demo-execution.json
 ```

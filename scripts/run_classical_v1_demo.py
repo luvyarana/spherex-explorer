@@ -113,6 +113,12 @@ async def _run_demo(
             "INSERT INTO spectral_band (band_name, wavelength_min_um, wavelength_max_um) "
             "VALUES ('D2', 1.0, 2.0)"
         )
+    # the worker claims any queued ingest job: retire ones left by earlier runs
+    await setup_db.execute(
+        "UPDATE comparison_job SET status = 'failed', reason_code = 'DEMO_ISOLATION', "
+        "lease_token = NULL, lease_expires_at = NULL "
+        "WHERE job_type = 'ingest' AND status IN ('queued', 'retrying', 'running')"
+    )
     await setup_db.close()
 
     async def allow_ingest(_req, auth):

@@ -5,9 +5,7 @@ import json
 
 import pytest
 
-pytest.importorskip("httpx")  # the demo runner calls the API, an optional dependency
-
-from scripts.run_classical_v1_demo import verify_manifest_files  # noqa: E402
+from scripts.run_classical_v1_demo import verify_manifest_files
 
 
 def test_verify_manifest_files_checks_sha256(tmp_path):
