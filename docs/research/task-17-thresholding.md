@@ -31,10 +31,10 @@ sprinkling of ±4.5σ outliers leaves the Task 16 gate open but would flood a
 
 | Check | Result |
 | --- | --- |
-| Blank-sky tails | 231 pixels beyond 3σ (216 expected), 5 beyond 4σ (5.1) |
+| Blank-sky tails | 231 pixels beyond 3σ (212 expected), 5 beyond 4σ (5.0) |
 | New source | in the positive mask only |
 | Faded star | in the negative mask only |
-| Masked blank pixels | at most 1 (Gaussian expectation about 0.05) |
+| Masked blank pixels | 0 (Gaussian expectation about 0.05) |
 | 1% outliers at ±4.5σ | Task 16 still open; mask refused at 3σ |
 | Variance not qualified | refused with Task 16's reason |
 
@@ -43,9 +43,26 @@ biased: cutting single input pixels above 3σ removed the difference's own
 noise peaks (99 pixels beyond 3σ against 208 expected). Task 16 now finds
 sources in 3 × 3 box averages above 5σ.
 
+## Results (real December M101 pairs)
+
+The 8 h revisit pair passes Tasks 14 and 16 (their findings) and its
+blank-sky tails pass. Masking at 5σ gives:
+
+| Box | Positive pixels | Negative pixels | Where |
+| --- | ---: | ---: | --- |
+| 300 px | 0 | 0 | |
+| 400 px | 1 | 0 | |
+| 600 px | 1 | 1 | single pixels on blank sky (Z +5.6 and −9.1); the +5.6 sits where the reference reads −6σ, likely a bad pixel or cosmic ray in the reference |
+
+Before Task 14's profile error and star-weighted kernel, the same pair
+gave about 100 single masked pixels on star peaks (the matched reference
+was 12% too peaked). None remain.
+
 ## Limits
 
-- Shown on constructed images only: no real pair passes every gate yet
-  (Task 16 findings).
+- Single-pixel artefacts (cosmic rays, bad pixels) still pass at 5σ;
+  Task 18 groups masked pixels and must reject lone pixels.
+- On stars the threshold is effectively higher: Task 14's profile error
+  makes a change on a star's peak need about 0.75 × the peak to reach 5σ.
 - Pixels are tested one at a time. Correlated noise from the matching
   kernel makes neighbouring pixels cross together; Task 18 groups them.
