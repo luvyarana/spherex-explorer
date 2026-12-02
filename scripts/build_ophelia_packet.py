@@ -23,6 +23,7 @@ from astropy.time import Time
 
 from spherex_reduction.association import TangentPlane, associate, fit_track
 from spherex_reduction.epoch_detections import epoch_detection
+from spherex_reduction.epsf import local_epsf
 from spherex_reduction.fits_reader import read_observation
 from spherex_reduction.motion import estimate_motion
 from spherex_reduction.review_evidence import build_review_packet, input_plane
@@ -53,6 +54,12 @@ def main(directory: str, output: str) -> None:
     paths = sorted(Path(directory).glob("level2_2025W31_*D2_spx_*.fits"))
     if len(paths) != 5:
         raise SystemExit(f"expected the five Ophelia D2 products, found {len(paths)}")
+    with fits.open(paths[0], lazy_load_hdus=True) as hdus:  # fluxes need a normalized ePSF
+        model = local_epsf(hdus["EPSF"], 1020.0, 1020.0).model
+        unit_sum = float(model(*np.mgrid[1000:1041, 1000:1041][::-1]).sum())
+    if not 0.95 < unit_sum < 1.05:
+        raise SystemExit(f"a unit-flux ePSF sums to {unit_sum:.3f}, not 1: fluxes would be wrong "
+                         "(needs the ePSF normalization fix, PR #25)")  # fmt: skip
     detections, times, planes, fits_report = [], {}, {}, []
     for path in paths:
         observation = read_observation(path)
@@ -80,7 +87,10 @@ def main(directory: str, output: str) -> None:
                 observer_km=observer_position_km(header),
             )
         )  # fmt: skip
-    track = associate(detections).tracks[0]
+    tracks = associate(detections).tracks
+    if not tracks:
+        raise SystemExit(f"no track formed from {len(detections)} clean detections")
+    track = tracks[0]
     members = [m.detection for m in track.members]
     fit = fit_track(TangentPlane(members[0].ra_deg, members[0].dec_deg), members, members[0])
     motion = estimate_motion(track, max_span_hours=120)
