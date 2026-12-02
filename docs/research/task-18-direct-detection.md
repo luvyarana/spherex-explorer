@@ -93,3 +93,15 @@ tail after preprocessing. Positive-only artifacts and asymmetric
 background errors can make contamination on the positive side differ
 from these ratios, so a labeled or controlled sample is still needed
 to estimate the positive false-discovery rate.
+
+## Neighbor SNR diagnostic on injected sources
+
+On four DR1 frames, injected 6-SNR Gaussian sources were recovered as
+one-pixel candidates with a finite neighboring SNR in 111 cases. The
+highest usable neighbor had median SNR 4.73, with a 10th–90th percentile
+range of 4.19–4.96. This shows that the new field can preserve positive
+sub-threshold evidence around some isolated candidates. Most injected
+sources were grouped into multiple pixels at higher amplitudes, so the
+field is intentionally unset for those groups. It is a review aid, not
+a classifier: it does not by itself distinguish a cosmic ray from a
+faint source.
