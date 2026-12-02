@@ -11,12 +11,15 @@ function validPosition(ra, dec) {
   )
 }
 
-function SkyMap({ observations, selected, onSelect }) {
+function project(ra, dec) {
+  return { x: 800 * (1 - ra / 360), y: 400 * ((90 - dec) / 180) }
+}
+
+function SkyMap({ observations, selected, onSelect, searchCentre }) {
   const canvas = useRef(null)
   const points = observations.map((row) => ({
     id: row.observation_id,
-    x: 800 * (1 - row.ra_center_deg / 360),
-    y: 400 * ((90 - row.dec_center_deg) / 180),
+    ...project(row.ra_center_deg, row.dec_center_deg),
   }))
   useEffect(() => {
     const ctx = canvas.current.getContext('2d')
@@ -40,7 +43,14 @@ function SkyMap({ observations, selected, onSelect }) {
       ctx.arc(point.x, point.y, point.id === selected ? 7 : 4, 0, Math.PI * 2)
       ctx.fill()
     }
-  }, [points, selected])
+    if (searchCentre) {
+      const { x, y } = project(searchCentre.ra, searchCentre.dec)
+      ctx.beginPath()
+      ctx.strokeStyle = '#fff'
+      ctx.arc(x, y, 11, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+  }, [points, selected, searchCentre])
   return (
     <canvas
       ref={canvas}
@@ -69,6 +79,7 @@ function SkyMap({ observations, selected, onSelect }) {
 export default function App() {
   const [observations, setObservations] = useState([])
   const [selected, setSelected] = useState(null)
+  const [searchCentre, setSearchCentre] = useState(null)
   const observation = observations.find(
     (row) => row.observation_id === selected,
   )
@@ -111,6 +122,7 @@ export default function App() {
       const value = values.get(key).trim()
       if (value) query.set(key, value)
     }
+    setSearchCentre({ ra, dec })
     setObservations([])
     setSelected(null)
     setNextPage(null)
@@ -219,8 +231,12 @@ export default function App() {
         observations={observations}
         selected={selected}
         onSelect={setSelected}
+        searchCentre={searchCentre}
       />
-      <p className="note">RA decreases from left to right. North is up.</p>
+      <p className="note">
+        RA decreases from left to right. North is up.
+        {searchCentre && ' The white ring marks the search centre.'}
+      </p>
       {observations.length > 0 && (
         <ul aria-label="Observation results">
           {observations.map((row) => (
