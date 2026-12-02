@@ -356,3 +356,22 @@ def test_a_detection_just_outside_the_gate_is_shown_not_hidden():
     (m,) = build_review_packet(track, detections={far.key: far}, epoch_times=times,
                                planes={gone.archive_id: clean}).missing_epochs  # fmt: skip
     assert m.reason == "not_detected" and m.nearest is None
+
+
+def test_a_missing_epoch_prediction_uses_the_planes_spacecraft_position():
+    from test_association import HOURS_TWO_VISITS, _orbit, _seen_from_orbit
+
+    seen = _seen_from_orbit(HOURS_TWO_VISITS)
+    gone = seen.pop(1)  # 4 minutes after the first exposure
+    stray = replace(gone, ra_deg=10.0, dec_deg=-60.0)  # keeps the epoch, far from the track
+    (track, *_) = associate(seen + [stray]).tracks
+    assert track.missing_epochs == (gone.archive_id,)
+    times = {gone.archive_id: gone.observation_time}
+    truth = SkyCoord(gone.ra_deg, gone.dec_deg, unit="deg")
+
+    with_observer = replace(plane(gone.archive_id), observer_km=_orbit(0.07))
+    without = plane(gone.archive_id)
+    near = build_review_packet(track, epoch_times=times, planes={gone.archive_id: with_observer})
+    far = build_review_packet(track, epoch_times=times, planes={gone.archive_id: without})
+    assert separation(near.missing_epochs[0].predicted, truth) < 0.3
+    assert separation(far.missing_epochs[0].predicted, truth) > 0.5  # parallax left out
