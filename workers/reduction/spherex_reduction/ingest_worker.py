@@ -1,9 +1,13 @@
 """Claim PostgreSQL ingest jobs and publish results under the active lease."""
 
+import argparse
 import asyncio
+import os
 from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+
+from astropy.io import fits
 
 from .archive import IncompleteDownload, archive_product_identity, download_product
 from .ingest import persist_archive_product
@@ -33,8 +37,8 @@ WHERE {_ACTIVE}
 """
 
 
-async def run_once(db, directory: Path, *, band_id: int, max_bytes: int) -> bool:
-    """Process one job using a dedicated connection and a configured detector band."""
+async def run_once(db, directory: Path, *, max_bytes: int) -> bool:
+    """Process one job using a dedicated connection and resolve its detector band."""
     job = await db.fetchrow(_CLAIM)
     if job is None:
         return False
@@ -66,6 +70,17 @@ async def run_once(db, directory: Path, *, band_id: int, max_bytes: int) -> bool
     except OSError:
         state, reason = "failed", "LOCAL_STORAGE_ERROR"
     else:
+        try:
+            detector = int(fits.getval(manifest.local_path, "DETECTOR", extname="IMAGE"))
+        except (KeyError, ValueError, TypeError, OSError):
+            await db.execute(_FINISH, job_id, token, "rejected", "NOT_A_FITS_PRODUCT")
+            return True
+        band_id = await db.fetchval(
+            "SELECT band_id FROM spectral_band WHERE band_name = $1", f"D{detector}"
+        )
+        if band_id is None:
+            await db.execute(_FINISH, job_id, token, "failed", "DETECTOR_BAND_NOT_CONFIGURED")
+            return True
         async with db.transaction():
             active = await db.fetchval(
                 f"SELECT 1 FROM comparison_job WHERE {_ACTIVE} "
@@ -101,3 +116,30 @@ async def run_once(db, directory: Path, *, band_id: int, max_bytes: int) -> bool
 
     await db.execute(_FINISH, job_id, token, state, reason)
     return True
+
+
+async def poll(dsn: str, directory: Path, *, max_bytes: int, once: bool) -> None:
+    import asyncpg
+
+    db = await asyncpg.connect(dsn)
+    try:
+        while True:
+            processed = await run_once(db, directory, max_bytes=max_bytes)
+            if once:
+                return
+            if not processed:
+                await asyncio.sleep(2)
+    finally:
+        await db.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--max-bytes", type=int, default=100_000_000)
+    parser.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+    dsn = os.environ.get("SPHEREX_DATABASE_URL")
+    if not dsn or args.max_bytes <= 0:
+        parser.error("Set SPHEREX_DATABASE_URL and supply a positive size limit.")
+    asyncio.run(poll(dsn, args.directory, max_bytes=args.max_bytes, once=args.once))
