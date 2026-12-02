@@ -1,0 +1,161 @@
+# SPHEREx Explorer API (Task 30)
+
+This service is in development. The request models in `contracts.py` cover
+ordered comparison inputs and standalone measurement targets. POST comparison
+and measurement routes validate requests and call an injected submission
+service. Without that service they return 503. The service must authorize
+the caller and commit the job before returning its UUID; HTTP 202 includes
+that ID and its status URL. `GET /v1/jobs/{job_id}` uses an injected
+`job_status` service to return job state, reason code, retryability and output
+IDs. The service must enforce access before returning any job data. Every
+route returns 503 until its service is configured.
+
+`PostgresJobStatus(db, authorize)` reads the stored state and reason code
+by public job UUID. It checks access through the supplied callback before
+querying. A `retrying` job will be claimed again by a worker. For a
+succeeded ingest job it returns the published observation's public UUID in
+`output_observation_ids`; `stage`, `output_source_ids` and
+`output_track_ids` stay empty until comparison and measurement jobs exist
+(A25).
+
+The API's dependencies (FastAPI, Pydantic, asyncpg, Uvicorn, and httpx for
+tests) are part of the locked project environment:
+
+```sh
+uv sync --locked
+uv run pytest tests/test_api_contracts.py tests/test_api_health.py tests/test_api_submissions.py
+```
+
+CI runs these on every push, and runs `tests/test_api_postgres_integration.py`
+against a throwaway PostgreSQL 17 database with schema v2.2.
+
+`create_app(probes=...)` accepts asynchronous boolean probes for PostgreSQL
+and a recent worker heartbeat. All must return `True` for
+`GET /v1/health` to return 200. Missing, false, failed or timed-out probes
+return 503. Probes run concurrently with a two-second timeout each. Responses
+contain coarse component states only. Production adapters are not yet wired,
+so the default service returns 503. Legacy `/health` reports process health.
+
+Request bounds (100 inputs, 60 arcminute cutout width, 50 pixel aperture
+radius) are provisional resource limits requiring workflow review. They do
+not establish science eligibility. Only the audited `primary` plane selector
+is currently accepted. IDs are UUIDs, and measurement requests must specify
+exactly one fixed source, track or sky position.
+
+`GET /v1/sources` accepts a sky cone (`ra_deg`, `dec_deg`, `radius_deg`),
+an optional `observation_id` and pagination (`limit`, `offset`). The cone
+parameters must be supplied together. The injected `source_search` service
+must apply visibility rules and a stable ordering before pagination. The
+HTTP route returns public source UUIDs and sky coordinates.
+
+`PostgresSourceSearch(db, scope)` applies the cone and observation filters
+to the public source UUIDs provided by the visibility policy. For a filtered
+query, the policy must also authorize disclosure of the source's link to
+the requested observation. The adapter orders by public UUID and reads
+one extra row to decide whether to return a next offset. The production
+visibility policy still needs to be supplied at application startup.
+
+`POST /v1/observations/ingest` accepts an `archive_url` for an IRSA SPHEREx
+Level 2 FITS product. It uses the downloader's product URL validation,
+then delegates to the submission service. The service authorizes and
+commits the ingest job before the route returns 202. Downloading belongs
+to the worker.
+
+The ingest submission service can call `enqueue_ingest(db, request,
+grant_access)` after authorizing the request. Pass a dedicated database
+connection and a callback that records access with that connection.
+The job and its access grant commit together, and a grant failure rolls
+back the job. The job parameters carry `archive_url` for the worker.
+
+Pass `PostgresIngestSubmission(pool.acquire, authorize_ingest)` as the
+`submissions` argument to `create_app`. The authorization callback
+receives the validated request and credentials and returns the grant
+writer for the authorized caller. It raises on denial before the adapter
+acquires a database connection. Provide `other_submissions` to delegate
+comparison and measurement requests.
+
+`GET /v1/observations` accepts a sky cone, timezone-aware `start` and `end`,
+`band`, `product`, `limit` and `offset`. The injected `observation_search`
+service applies visibility, region and time filters before pagination.
+Results include public UUIDs, archive IDs, observation midpoints, sky
+centres and reported capabilities. The route returns 503 until that
+service is configured.
+
+Pass `PostgresObservationSearch(db, scope)` as `observation_search` with
+schema v2.2. The scope returns visible observation UUIDs and their
+capabilities. Time filtering includes the start and excludes the end.
+A cone search first takes the observations whose bounding caps meet the cone
+(`footprint_candidates`), then keeps only those whose stored footprint
+polygon reaches the cone (`Footprint.reaches`). Observations without
+spherical footprints are excluded from region searches. Pagination orders by
+exposure midpoint and public UUID.
+
+`GET /v1/provenance/{run_id}` reports recorded job inputs by observation UUID,
+archive ID and SHA-256. Pass `PostgresProvenance(db, authorize)` as
+`provenance`. The callback must authorize the run and its input metadata.
+The adapter returns 404 for a missing run and 409 when immutable input
+provenance is unavailable, including runs with no recorded input links.
+
+`GET /v1/candidates` accepts job UUID, sky cone, time range, flag, review
+state and pagination filters. A track matches the time range or cone when
+any of its member detections does, since a moving object is somewhere else
+at each epoch. `flag` must be one of the `TrackQualityFlag` names (422
+otherwise) and is filtered in SQL. `GET /v1/tracks/{track_id}` returns track
+epochs, provisional status, motion rates and, when fitted, the rate
+variances; the off-diagonal covariance terms are null because the schema
+stores only per-axis uncertainties. `alternatives` stays empty until
+alternative links are stored. Pass `PostgresCandidateRead(pool, scope, authorize_track)` as
+`candidates` with schema v2.2. A missing or concealed track returns 404.
+
+Source spectrum and light curve routes read through `PostgresSourceScience(pool,
+authorize)` as `source_science`. Responses carry signed flux in µJy,
+wavelength in µm, timestamps with timezones and measurement status. An upper
+limit is reported with status `upper_limit` in both routes, keeps its signed
+flux, and carries `upper_limit_ujy` = max(0, flux) + `limit_sigma` ×
+uncertainty (the A18/A21 rule) and its one-sided Gaussian
+`limit_confidence`. `passband_key` is null: the detector alone does not
+define a passband, and A21 passband groups are not stored yet.
+
+`POST /v1/candidates/{track_id}/reviews` accepts a decision and a nonblank
+rationale. The injected `review_service` derives the reviewer identity
+from verified credentials, checks access to the track and commits the
+review before returning its public ID and timestamp. The route responds
+with HTTP 201 after that service succeeds.
+
+Use `PostgresCandidateReview(pool.acquire, authorize_review)` as the review
+service. The callback verifies credentials and track access on the supplied
+connection. It returns the verified reviewer identity, returns `None` for
+a concealed or missing track, or raises an HTTP error (401 or 403).
+`create_review_app` below raises 403 for any track outside a token's grant,
+whether or not it exists, so it never reveals which tracks exist.
+The write appends the review and sets the track state to accepted, rejected
+or under review in one transaction.
+
+For a review deployment, `create_review_app(pool.acquire, grants)` wires
+the PostgreSQL adapter to bearer credential verification. Supply SHA-256
+digests of independently generated high-entropy tokens, mapped to
+`ReviewerGrant` records with verified identities and allowed track UUIDs.
+Load the grants from deployment configuration and serve behind HTTPS.
+Replace the configuration and restart to revoke a token. The factory
+configures the review endpoint and leaves other services to their own
+application wiring.
+
+`tests/test_api_postgres_integration.py` covers the ingest route (401
+without credentials, 202 and `queued` with them), a grant failure rolling
+back the queued job, the exact cone filter, candidate filters across
+epochs, upper limits, and reviews through `create_review_app` (401, 401
+for a wrong token, 403 outside the grant, 201).
+
+
+## PostgreSQL job dispatch
+
+PostgreSQL is the queue and the source of job state and typed error codes.
+The API commits the queued job before returning HTTP 202. Task 31 workers
+poll PostgreSQL and claim eligible jobs in a short transaction using row
+locks with `SKIP LOCKED`. Workers run the job after the claim commits.
+The lease and attempt token let workers reclaim expired work and prevent
+stale attempts from publishing results. Task 31 owns the claim, heartbeat
+and retry implementation.
+
+The status adapter returns output observation IDs only for succeeded
+ingest jobs, so a queued job with an early input link reports none.
