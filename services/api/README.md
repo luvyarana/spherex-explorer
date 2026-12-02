@@ -130,3 +130,11 @@ Load the grants from deployment configuration and serve behind HTTPS.
 Replace the configuration and restart to revoke a token. The factory
 configures the review endpoint and leaves other services to their own
 application wiring.
+
+Local PostgreSQL 17.11 verification on schema v2.2 exercised the ingest
+HTTP route with a test authorization policy and a transactional grant
+table. An authorized request returned 202 after the job and its grant
+committed. The returned status URL reported `queued` to the caller
+allowed to read it. A simulated grant failure rolled back both rows.
+This check covers submission and status lookup. Worker dispatch,
+download and observation publication require the worker integration.
