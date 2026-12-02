@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from test_psf_matching import FLUX, N, grid, image, star_positions
+from test_psf_matching import FLUX, N, grid, half_shifted, image, star_positions
 from test_suitability import PIX, summary
 
 from spherex_reduction.alignment import AlignedImage
@@ -80,8 +80,7 @@ def test_each_closed_gate_refuses_with_its_reason():
         subtract(g, MISMATCHED, ALIGNED, match)
     with pytest.raises(SubtractionRefused, match="alignment:residual_too_large"):
         subtract(g, ALLOWED, MISALIGNED, match)
-    lopsided = image(stars, 2.2, seed=2, ghost=0.3)
-    closed = match_psf_and_scale(g, image(stars, 2.2, seed=1), lopsided)
+    closed = match_psf_and_scale(g, image(stars, 2.2, seed=1), half_shifted(stars, 1.0))
     with pytest.raises(SubtractionRefused, match="psf_match:") as refused:
         subtract(g, ALLOWED, ALIGNED, closed)
     assert refused.value.reason == f"psf_match:{closed.reason}"

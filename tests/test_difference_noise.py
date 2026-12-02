@@ -25,7 +25,7 @@ from spherex_reduction.difference_noise import (
     qualify,
     write_difference_fits,
 )
-from spherex_reduction.psf_matching import match_psf_and_scale
+from spherex_reduction.psf_matching import match_psf_and_scale, model_error_variance
 
 
 def difference():
@@ -45,13 +45,18 @@ def test_the_variance_qualifies_and_significance_is_released():
     assert np.nanstd(z[qd.blank]) == pytest.approx(1.0, abs=0.1)
 
 
-def test_the_variance_adds_both_inputs_and_the_scale_error():
+def test_the_variance_adds_both_inputs_the_scale_and_both_model_errors():
     d = difference()
     var = difference_variance(d)
     a, b = d.reference, d.target
     sky = np.nanmedian(a.science[d.valid])
     expected = b.variance + d.scale**2 * a.variance + ((a.science - sky) * d.scale_uncertainty) ** 2
-    assert np.allclose(var[d.valid], expected[d.valid])
+    # this pair needs none (the pixel kernel matches it); set both terms to see them added
+    d = replace(d, match={**d.match, "model_error_pix": 0.2, "profile_error": 0.05})
+    var = difference_variance(d)
+    expected += model_error_variance(d.scale * a.science, 0.2, 0.05)
+    assert np.allclose(var[d.valid], expected[d.valid], equal_nan=True)
+    assert np.isfinite(var[d.valid]).all()  # a mask does not blank its neighbours
     assert np.isnan(var[~d.valid]).all()
     # the reference was smoothed: its per-pixel variance fell, as the kernel says
     assert np.nanmedian(a.variance) < np.nanmedian(b.variance)

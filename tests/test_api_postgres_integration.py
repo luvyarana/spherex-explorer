@@ -1,0 +1,397 @@
+"""PostgreSQL integration tests for Task 30 FastAPI production adapters.
+
+One scene is seeded and removed again: an observation pair with footprints,
+a two-epoch candidate track that moves, an unflagged track, a source with a
+negative-flux and a positive-flux 3-sigma upper limit, and a bare track to
+review. Reviews are append-only and a reviewed track cannot be deleted, so
+that one track and its review stay behind by design.
+"""
+
+import asyncio
+import hashlib
+import os
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from uuid import uuid4
+
+import asyncpg
+import pytest
+from fastapi.testclient import TestClient
+from scipy.stats import norm
+
+from services.api.candidate_store import PostgresCandidateRead
+from services.api.contracts import IngestRequest
+from services.api.ingest_store import PostgresIngestSubmission, enqueue_ingest
+from services.api.job_status import PostgresJobStatus
+from services.api.main import create_app
+from services.api.observation_search import PostgresObservationSearch
+from services.api.provenance import PostgresProvenance
+from services.api.review_auth import ReviewerGrant, create_review_app
+from services.api.source_science import PostgresSourceScience
+from services.api.source_search import PostgresSourceSearch
+
+
+def _require_db_url() -> str:
+    dsn = os.environ.get("SPHEREX_TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("set SPHEREX_TEST_DATABASE_URL to a disposable PostgreSQL v2.2 database")
+    return dsn
+
+
+class _PoolAdapter:
+    """Asyncpg connection-pool shim compatible with TestClient's event loop."""
+
+    def __init__(self, dsn: str) -> None:
+        self._dsn = dsn
+
+    @asynccontextmanager
+    async def acquire(self):
+        conn = await asyncpg.connect(self._dsn)
+        try:
+            yield conn
+        finally:
+            await conn.close()
+
+    async def fetch(self, query: str, *args: object):
+        async with self.acquire() as conn:
+            return await conn.fetch(query, *args)
+
+    async def fetchrow(self, query: str, *args: object):
+        async with self.acquire() as conn:
+            return await conn.fetchrow(query, *args)
+
+    async def fetchval(self, query: str, *args: object):
+        async with self.acquire() as conn:
+            return await conn.fetchval(query, *args)
+
+
+async def _seed(db, tag: str) -> dict:
+    """Two epochs of a moving track, an unflagged track, a source with two limits."""
+    ids: dict = {}
+    band_id = await db.fetchval("SELECT band_id FROM spectral_band WHERE band_name = 'D2'")
+    if band_id is None:
+        band_id = await db.fetchval(
+            "INSERT INTO spectral_band (band_name, wavelength_min_um, wavelength_max_um) "
+            "VALUES ('D2', 1.0, 2.0) RETURNING band_id"
+        )
+    ids["obs"] = []
+    epochs = ((datetime(2025, 5, 10, 17, 5, tzinfo=UTC), 210.8),
+              (datetime(2025, 5, 14, 17, 5, tzinfo=UTC), 211.3))  # fmt: skip
+    for i, (when, ra) in enumerate(epochs):
+        sha = hashlib.sha256(f"{tag}-{i}".encode()).hexdigest()
+        row = await db.fetchrow(
+            """
+            INSERT INTO observation (
+                archive_id, band_id, observation_time, ra_center_deg, dec_center_deg,
+                data_product, fits_uri, data_release, sha256
+            )
+            VALUES ($1, $2, $3, $4, 54.3, 'spectral_image', $5, 'dr1', $6)
+            RETURNING observation_id, public_id
+            """,
+            f"level2_{tag}_{i}", band_id, when, ra, f"/tmp/level2_{tag}_{i}.fits", sha,
+        )  # fmt: skip
+        await db.execute(
+            """
+            INSERT INTO spatial_footprint (
+                observation_id, vertex_ra_deg, vertex_dec_deg,
+                centre_x, centre_y, centre_z, cap_radius_deg, samples_per_edge
+            )
+            VALUES (
+                $1, ARRAY[$2 - 0.1, $2 + 0.1, $2 + 0.1, $2 - 0.1]::double precision[],
+                ARRAY[54.2, 54.2, 54.4, 54.4]::double precision[],
+                cos(radians(54.3)) * cos(radians($2)), cos(radians(54.3)) * sin(radians($2)),
+                sin(radians(54.3)), 0.15, 1
+            )
+            """,
+            row["observation_id"], ra,
+        )  # fmt: skip
+        ids["obs"].append((row["observation_id"], row["public_id"], sha))
+    job = await db.fetchrow(
+        "INSERT INTO comparison_job (job_type, status, parameters) "
+        "VALUES ('comparison', 'succeeded', '{}'::jsonb) RETURNING job_id, public_id"
+    )
+    ids["job"] = (job["job_id"], job["public_id"])
+    detections = []
+    for order, (obs_id, _, _) in enumerate(ids["obs"], start=1):
+        await db.execute(
+            "INSERT INTO comparison_input (job_id, observation_id, plane_selector, input_order) "
+            "VALUES ($1, $2, 'primary', $3)",
+            job["job_id"], obs_id, order,
+        )  # fmt: skip
+    for (obs_id, _, _), ra in zip(ids["obs"], (210.81, 211.31), strict=True):
+        detections.append(
+            await db.fetchval(
+                """
+                INSERT INTO detection (
+                    job_id, observation_id, plane_selector, x_pixel, y_pixel,
+                    flux, flux_uncertainty, positional_uncertainty, ra_deg, dec_deg
+                )
+                VALUES ($1, $2, 'primary', 100.0, 200.0, 12.5, 1.2, 0.05, $3, 54.31)
+                RETURNING detection_id
+                """,
+                job["job_id"],
+                obs_id,
+                ra,
+            )  # fmt: skip
+        )
+    tracks = []
+    for flags, members in ((8, detections), (0, detections[:1])):  # 8 = provisional
+        track = await db.fetchrow(
+            """
+            INSERT INTO candidate_track (
+                candidate_status, classification, estimated_motion_ra, estimated_motion_dec,
+                motion_sigma_ra, motion_sigma_dec, quality_flags
+            )
+            VALUES ('proposed', 'moving_object_candidate', 1.5, -0.4, 0.1, 0.2, $1)
+            RETURNING track_id, public_id
+            """,
+            flags,
+        )
+        for det_id in members:
+            obs_id = await db.fetchval(
+                "SELECT observation_id FROM detection WHERE detection_id = $1", det_id
+            )
+            await db.execute(
+                "INSERT INTO track_detection (track_id, detection_id, observation_id) "
+                "VALUES ($1, $2, $3)",
+                track["track_id"], det_id, obs_id,
+            )  # fmt: skip
+        tracks.append((track["track_id"], track["public_id"]))
+    ids["moving"], ids["unflagged"] = tracks
+    review = await db.fetchrow(
+        "INSERT INTO candidate_track (candidate_status) VALUES ('proposed') "
+        "RETURNING track_id, public_id"
+    )
+    ids["review"] = (review["track_id"], review["public_id"])
+    src = await db.fetchrow(
+        "INSERT INTO source (ra_deg, dec_deg) VALUES (210.82, 54.32) RETURNING source_id, public_id"
+    )
+    ids["source"] = (src["source_id"], src["public_id"])
+    for (obs_id, _, _), flux in zip(ids["obs"], (-3.5, 2.0), strict=True):
+        await db.execute(
+            """
+            INSERT INTO source_measurement (
+                job_id, observation_id, plane_selector, source_id, method,
+                ra_deg, dec_deg, aperture_radius_pix, flux, flux_unit,
+                uncertainty_status, flux_uncertainty, is_upper_limit, limit_sigma,
+                wavelength_source, effective_wavelength_um, value_status
+            )
+            VALUES (
+                $1, $2, 'primary', $3, 'forced_fixed', 210.82, 54.32, 2.0, $4, 'uJy',
+                'measured', 1.5, true, 3.0, 'local_response', 1.51, 'measured'
+            )
+            """,
+            job["job_id"], obs_id, src["source_id"], flux,
+        )  # fmt: skip
+    return ids
+
+
+async def _cleanup(db, ids: dict, extra_jobs: list) -> None:
+    """Remove everything seeded except the reviewed track (reviews are append-only)."""
+    if ids.get("source"):
+        await db.execute("DELETE FROM source_measurement WHERE source_id = $1", ids["source"][0])
+        await db.execute("DELETE FROM source WHERE source_id = $1", ids["source"][0])
+    tracks = [ids[k][0] for k in ("moving", "unflagged") if ids.get(k)]
+    if tracks:
+        await db.execute("DELETE FROM track_detection WHERE track_id = ANY($1::bigint[])", tracks)
+        await db.execute("DELETE FROM candidate_track WHERE track_id = ANY($1::bigint[])", tracks)
+    if ids.get("job"):
+        await db.execute("DELETE FROM detection WHERE job_id = $1", ids["job"][0])
+        await db.execute("DELETE FROM comparison_job WHERE job_id = $1", ids["job"][0])
+    if extra_jobs:
+        await db.execute("DELETE FROM comparison_job WHERE public_id = ANY($1::uuid[])", extra_jobs)
+    obs = [o[0] for o in ids.get("obs", [])]
+    if obs:
+        await db.execute("DELETE FROM observation WHERE observation_id = ANY($1::bigint[])", obs)
+
+
+def test_api_adapters_end_to_end_against_postgres():
+    dsn = _require_db_url()
+    tag = uuid4().hex
+    token = f"tok-{tag}"
+    url = f"https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/level2_{tag}_new.fits"
+    pool = _PoolAdapter(dsn)
+    ids: dict = {}
+    extra_jobs: list = []
+
+    async def run(coro_fn, *args):
+        db = await asyncpg.connect(dsn)
+        try:
+            return await coro_fn(db, *args)
+        finally:
+            await db.close()
+
+    try:
+        ids.update(asyncio.run(run(_seed, tag)))
+        (_, obs_a, sha_a), (_, obs_b, _) = ids["obs"]
+        moving, unflagged = ids["moving"][1], ids["unflagged"][1]
+        source = ids["source"][1]
+
+        async def allow_ingest(_req, auth):
+            if auth != f"Bearer {token}":
+                import fastapi
+
+                raise fastapi.HTTPException(401, detail={"code": "AUTHENTICATION_REQUIRED"})
+
+            async def _grant(_db, _job_id):
+                return None
+
+            return _grant
+
+        async def allow(*_args):
+            return None
+
+        async def obs_scope(_auth):
+            return {obs_a: ["direct_detection"], obs_b: ["direct_detection"]}
+
+        async def src_scope(_obs_id, _auth):
+            return [source]
+
+        async def cand_scope(_auth):
+            return [moving, unflagged]
+
+        async def allow_track(tid, _auth):
+            return tid in (moving, unflagged)
+
+        async def allow_source(sid, _auth):
+            return sid == source
+
+        client = TestClient(
+            create_app(
+                probes={
+                    "postgresql": lambda: pool.fetchval("SELECT true"),
+                    "worker": lambda: asyncio.sleep(0, result=True),
+                },
+                submissions=PostgresIngestSubmission(pool.acquire, allow_ingest),
+                job_status=PostgresJobStatus(pool, allow),
+                observation_search=PostgresObservationSearch(pool, obs_scope),
+                source_search=PostgresSourceSearch(pool, src_scope),
+                provenance=PostgresProvenance(pool, allow),
+                candidates=PostgresCandidateRead(pool, cand_scope, allow_track),
+                source_science=PostgresSourceScience(pool, allow_source),
+            )
+        )
+        assert client.get("/v1/health").status_code == 200
+
+        # ingest: refused without credentials, queued with them
+        assert client.post("/v1/observations/ingest", json={"archive_url": url}).status_code == 401
+        r_sub = client.post(
+            "/v1/observations/ingest",
+            json={"archive_url": url},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert r_sub.status_code == 202
+        extra_jobs.append(r_sub.json()["job_id"])
+        assert client.get(r_sub.json()["status_url"]).json()["state"] == "queued"
+        assert (
+            client.post(
+                "/v1/comparisons",
+                json={
+                    "inputs": [
+                        {"observation_id": str(obs_a), "order": 1},
+                        {"observation_id": str(obs_b), "order": 2},
+                    ],
+                    "algorithm_profile": "validated-v1",
+                },
+            ).status_code
+            == 503
+        )
+
+        # observation cone: exact footprint check, not just the bounding cap
+        def found(params):
+            page = client.get("/v1/observations", params=params).json()["observations"]
+            return {o["observation_id"] for o in page}
+
+        assert found({"band": "D2"}) == {str(obs_a), str(obs_b)}
+        inside = {"ra_deg": 210.8, "dec_deg": 54.3, "radius_deg": 0.001}
+        assert found(inside) == {str(obs_a)}
+        # 0.02 deg north of the box: inside its 0.15 deg cap, outside the footprint
+        assert found({"ra_deg": 210.8, "dec_deg": 54.42, "radius_deg": 0.001}) == set()
+        assert found({"ra_deg": 210.8, "dec_deg": 54.42, "radius_deg": 0.03}) == {str(obs_a)}
+
+        # provenance
+        r_prov = client.get(f"/v1/provenance/{ids['job'][1]}")
+        assert r_prov.status_code == 200
+        assert {i["sha256"] for i in r_prov.json()["inputs"]} >= {sha_a}
+
+        # candidates: any member epoch matches a time range or cone
+        def tracks(params):
+            r = client.get("/v1/candidates", params=params)
+            assert r.status_code == 200, r.text
+            return {c["track_id"] for c in r.json()["candidates"]}
+
+        assert tracks({}) == {str(moving), str(unflagged)}
+        assert tracks({"flag": "provisional"}) == {str(moving)}
+        assert client.get("/v1/candidates", params={"flag": "provisonal"}).status_code == 422
+        assert tracks({"start": "2025-05-12T00:00:00Z"}) == {str(moving)}  # second epoch only
+        second_epoch = {"ra_deg": 211.31, "dec_deg": 54.31, "radius_deg": 0.01}
+        assert tracks(second_epoch) == {str(moving)}
+
+        r_trk = client.get(f"/v1/tracks/{moving}")
+        assert r_trk.status_code == 200
+        trk = r_trk.json()
+        assert len(trk["epochs"]) == 2
+        assert trk["east_rate_arcsec_per_hour"] == pytest.approx(1.5)
+        assert trk["rate_covariance"] == [[pytest.approx(0.01), None], [None, pytest.approx(0.04)]]
+        assert client.get(f"/v1/tracks/{uuid4()}").status_code == 404
+
+        # sources, spectrum and light curve: limits are max(0, flux) + 3 sigma
+        r_src = client.get("/v1/sources")
+        assert [s["source_id"] for s in r_src.json()["sources"]] == [str(source)]
+        spectrum = client.get(f"/v1/sources/{source}/spectrum").json()["samples"]
+        points = client.get(f"/v1/sources/{source}/lightcurve").json()["points"]
+        for rows in (spectrum, points):
+            assert [r["status"] for r in rows] == ["upper_limit", "upper_limit"]
+            assert [r["flux_ujy"] for r in rows] == [pytest.approx(-3.5), pytest.approx(2.0)]
+            assert [r["upper_limit_ujy"] for r in rows] == [
+                pytest.approx(4.5),
+                pytest.approx(6.5),
+            ]
+            assert rows[0]["limit_confidence"] == pytest.approx(norm.cdf(3.0))
+        assert all(p["passband_key"] is None for p in points)  # a detector is not a passband
+
+        # reviews through the real bearer-token factory
+        review_client = TestClient(
+            create_review_app(
+                pool.acquire,
+                {
+                    hashlib.sha256(token.encode()).digest(): ReviewerGrant(
+                        "sainy", frozenset({ids["review"][1]})
+                    )
+                },
+            )
+        )
+        body = {"decision": "confirm", "rationale": "Consistent motion"}
+        target = f"/v1/candidates/{ids['review'][1]}/reviews"
+        assert review_client.post(target, json=body).status_code == 401
+        wrong = {"Authorization": "Bearer not-the-token"}
+        assert review_client.post(target, json=body, headers=wrong).status_code == 401
+        right = {"Authorization": f"Bearer {token}"}
+        other = f"/v1/candidates/{moving}/reviews"
+        assert review_client.post(other, json=body, headers=right).status_code == 403
+        r_rev = review_client.post(target, json=body, headers=right)
+        assert r_rev.status_code == 201
+        assert r_rev.json()["reviewer"] == "sainy"
+    finally:
+        asyncio.run(run(_cleanup, ids, extra_jobs))
+
+
+def test_a_failed_access_grant_rolls_back_the_queued_job():
+    dsn = _require_db_url()
+    url = f"https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/level2_{uuid4().hex}.fits"
+
+    async def failing_grant(_db, _job_id):
+        raise RuntimeError("grant table unavailable")
+
+    async def scenario():
+        db = await asyncpg.connect(dsn)
+        try:
+            with pytest.raises(RuntimeError, match="grant table unavailable"):
+                await enqueue_ingest(db, IngestRequest(archive_url=url), failing_grant)
+            return await db.fetchval(
+                "SELECT count(*) FROM comparison_job WHERE parameters->>'archive_url' = $1", url
+            )
+        finally:
+            await db.close()
+
+    assert asyncio.run(scenario()) == 0
