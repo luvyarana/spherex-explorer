@@ -169,9 +169,31 @@ PYTHONPATH=workers/reduction python -m spherex_reduction.ingest_worker /path/to/
 Add `--once` to process at most one eligible job. The storage directory
 must be available to downstream science processes.
 
+Worker defaults:
+- `--lease-seconds 600` (10 minutes): bounds crash recovery while giving FITS downloads headroom.
+- `--heartbeat-interval 60` (1 minute): renews the active owner's lease ~10 times per lease window during downloads (`renew_lease`).
+- `--poll-interval 2` (2 seconds): balances queue responsiveness against idle PostgreSQL polling load.
+
+#### Task 31 scope boundary
+
+Task 31 owns the PostgreSQL job queue lifecycle (`FOR UPDATE SKIP LOCKED` claims,
+lease/heartbeat renewal, stale-worker fencing, retry/error classification, and
+atomic publication) and `ingest` worker execution (`job_type = 'ingest'`).
+A24 governs the schema/persistence lease and publication contract. Classical
+worker execution for `comparison` and `measurement` jobs belongs to A25 and is
+not claimed by `ingest_worker`.
+
 Verified on PostgreSQL 17.11 using a cached Ophelia DR1 FITS file in place
 of the network download. A queued job and a job with an expired lease
 both reached `succeeded` and exposed the same observation UUID through
 the status adapter. The database held one observation and one footprint,
 with one input link per job. The worker returned no work on the empty
 queue.
+
+Concurrent claims, lease expiration/reclaim, stale-worker fencing, heartbeat
+lease renewal, retry/error classification, and atomic publication rollback are
+verified against PostgreSQL 17 via:
+
+```sh
+SPHEREX_TEST_DATABASE_URL=postgresql://... PYTHONPATH=workers/reduction pytest tests/test_ingest_worker_integration.py
+```
