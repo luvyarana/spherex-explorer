@@ -9,8 +9,14 @@ that ID and its status URL. The current tests use a test backend, not a real
 database transaction. `GET /v1/jobs/{job_id}` uses an injected `job_status` service to return job
 state, stage, reason code, retryability and output source or track IDs. The
 service must enforce access before returning any job data. The route returns
-503 until a service is configured. Production authorization, persistence
+503 until a service is configured. Production authorization, submission persistence
 and dispatch still need adapters.
+
+`PostgresJobStatus(db, authorize)` reads the stored state and reason code
+by public job UUID. It checks access through the supplied callback before
+querying. A `retrying` job reports that a retry is scheduled. This adapter
+leaves stage and output IDs empty until their worker and visibility contracts
+are wired.
 
 The API dependencies are separate from the locked scientific environment:
 
