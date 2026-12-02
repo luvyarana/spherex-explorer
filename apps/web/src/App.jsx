@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import SourceExplorer from './SourceExplorer.jsx'
 
 function validPosition(ra, dec) {
   return (
@@ -386,6 +387,7 @@ export default function App() {
           Load more observations
         </button>
       )}
+      <SourceExplorer />
     </main>
   )
 }
