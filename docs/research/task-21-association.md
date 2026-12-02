@@ -72,6 +72,26 @@ association, Task 22 motion and the A14 packet.
 | Distant mover (10⁹ AU) | w consistent with 0 |
 | Ophelia, 4 DR1 D2 exposures (with the ePSF fix of PR #25) | One track with all 4, χ² 4.3 for 4 dof, 23.28″/h, distance 2.85 ± 0.68 AU, no review flags |
 
+## Confidence tier for seeds (2 Dec)
+
+Agreed with Sainy on PR #23, from her A15 stationary controls. A track is
+**high-confidence** when some pair of its members has a rate whose speed,
+minus 4 times its largest rate uncertainty, still reaches the rate floor
+(`clears_rate_floor`, `SEED_SIGNIFICANCE_SIGMA = 4`). Otherwise
+`high_confidence` is false and A13 adds the review flag
+`low_seed_significance` (shown in the A14 packet). **No track is dropped**:
+the 4σ cut costs about 20% of real movers near the 0.5″/h floor, so those
+stay visible as review-only.
+
+Why 4σ and not 3σ: a stationary pair only fails the stationary test past
+√11.8 ≈ 3.4σ, so a 3σ bound passes almost every such pair. 4σ is clear of it.
+
+| Check | Result |
+| --- | --- |
+| 4 stationary sources, 3 epochs over 2 h, 1,000 fields, SNR 6 / 10 / 20 | 24 fields with a false track; **0** of them high-confidence |
+| 1.6″/h mover over 2 h, 0.5″ errors | kept, flagged `low_seed_significance` |
+| 20″/h mover | high-confidence, no flag |
+
 ## Limits
 
 - Motion is a straight line in the tangent plane plus spacecraft parallax:
