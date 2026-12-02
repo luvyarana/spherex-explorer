@@ -30,7 +30,12 @@ for the Python suite and independent image injection rerun.
   across all 12 cells. The CSV differs in the final digits of fitted
   rate errors and in one coverage count. At SNR 6 and 1,000 arcsec
   displacement, 95% interval coverage changed from 162/163 to 163/163.
-  The cause of that coverage change remains open.
+  The current epoch detection code adds an astrometric floor in
+  quadrature. A controlled rerun at the same revision with only
+  `floor_arcsec=0` restored 162/163 in that cell. This identifies the
+  default floor as the cause of the coverage change in this rerun.
+  The comparison exercises integer detection peaks and leaves formal
+  calibration for real fitted centroids to their dedicated studies.
 
 ## Python suite
 
