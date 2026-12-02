@@ -171,7 +171,7 @@ jobs:
           uv run pytest -ra tests/test_persistence_integration.py \
             tests/test_ingest_integration.py tests/test_footprint_store.py \
             tests/test_api_store.py tests/test_measurement_export.py \
-            tests/test_api_postgres_integration.py
+            tests/test_api_postgres_integration.py tests/test_ingest_worker_integration.py
 
       - name: Upgrade legacy v1 rows (failed jobs with no error text)
         env:

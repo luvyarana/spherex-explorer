@@ -159,3 +159,69 @@ and retry implementation.
 
 The status adapter returns output observation IDs only for succeeded
 ingest jobs, so a queued job with an early input link reports none.
+
+### Run the ingest worker locally
+
+Apply the database schema through v2.2 and the detector bands, set
+`SPHEREX_DATABASE_URL`, then run the worker:
+
+```sh
+psql "$SPHEREX_DATABASE_URL" -f docs/database/seed_spectral_bands.sql
+uv run python -m spherex_reduction.ingest_worker /path/to/fits-store
+```
+
+Without the band rows every job fails with `DETECTOR_BAND_NOT_CONFIGURED`.
+Add `--once` to process at most one eligible job. The storage directory
+must be available to downstream science processes.
+
+Worker defaults:
+- `--lease-seconds 600` (10 minutes): bounds crash recovery while giving FITS downloads headroom.
+- `--heartbeat-interval 60` (1 minute): renews the active owner's lease ~10 times per lease window during downloads (`renew_lease`).
+- `--poll-interval 2` (2 seconds): balances queue responsiveness against idle PostgreSQL polling load.
+
+**Retries.** Each attempt's download already retries transient failures
+three times with growing waits (`download_product`). A job whose download
+still fails transiently becomes `retrying` and is claimed again on the next
+poll, at most three attempts in all. A job whose worker dies keeps its lease
+until it expires, is then claimed again, and after three attempts fails with
+`ATTEMPT_LIMIT`. An unexpected error in one job is logged and the worker
+carries on; a lost database connection is reopened.
+
+**Reason codes** a client can see in `reason_code`:
+
+| Code | State | Meaning |
+| --- | --- | --- |
+| `ARCHIVE_UNAVAILABLE` | `retrying`, then `failed` | network error, timeout, incomplete download, HTTP 429 or 5xx |
+| `ARCHIVE_PRODUCT_NOT_FOUND` | `rejected` | HTTP 404 |
+| `ARCHIVE_REQUEST_REJECTED` | `rejected` | any other HTTP error |
+| `INVALID_ARCHIVE_PRODUCT` | `rejected` | the URL or product failed validation |
+| `NOT_A_FITS_PRODUCT` | `rejected` | no readable `IMAGE` extension with `DETECTOR` |
+| `DETECTOR_BAND_NOT_CONFIGURED` | `failed` | no `spectral_band` row for the detector |
+| `ARCHIVE_CHECKSUM_MISMATCH` | `rejected` | the archive ID is stored with a different SHA-256 |
+| `LOCAL_STORAGE_ERROR` | `failed` | the store directory could not be written |
+| `ATTEMPT_LIMIT` | `failed` | three attempts used |
+
+**Disk.** Each attempt downloads to `<store>/<lease token>/`. Only a file that
+becomes a stored observation is kept; every other download (failed,
+refused, fenced, or a duplicate of an observation already stored) is
+removed when its attempt ends.
+
+**Liveness.** The worker names its PostgreSQL connection
+`spherex-ingest-worker`; `ingest_worker.worker_connected(db)` is true while
+one is connected, even with an empty queue, and is the API's `worker`
+readiness probe.
+
+#### Task 31 scope boundary
+
+Task 31 owns the PostgreSQL job queue lifecycle (`FOR UPDATE SKIP LOCKED` claims,
+lease/heartbeat renewal, stale-worker fencing, retry/error classification, and
+atomic publication) and `ingest` worker execution (`job_type = 'ingest'`).
+A24 governs the schema/persistence lease and publication contract. Classical
+worker execution for `comparison` and `measurement` jobs belongs to A25 and is
+not claimed by `ingest_worker`.
+
+`tests/test_ingest_worker_integration.py` covers concurrent claims, lease
+expiry and reclaim, stale-worker fencing, heartbeat renewal, error
+classification by HTTP code, the attempt limit, atomic publication
+rollback, download clean-up, the poll loop surviving an unexpected error and
+the liveness probe. CI runs it against PostgreSQL 17.
