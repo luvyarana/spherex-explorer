@@ -6,8 +6,7 @@ function positionLabel(position) {
     : 'No detection'
 }
 
-export default function TrackView() {
-  const [track, setTrack] = useState(null)
+export default function TrackView({ track, setTrack }) {
   const [status, setStatus] = useState('')
   const pending = useRef(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -87,7 +86,7 @@ export default function TrackView() {
               <li key={epoch.observation_id}>
                 <time dateTime={epoch.midpoint}>{epoch.midpoint}</time> ·{' '}
                 {positionLabel(epoch.position)}
-                {epoch.alternatives.length > 0 && (
+                {(epoch.alternatives ?? []).length > 0 && (
                   <ul aria-label="Alternative positions">
                     {epoch.alternatives.map((position, index) => (
                       <li key={index}>{positionLabel(position)}</li>
