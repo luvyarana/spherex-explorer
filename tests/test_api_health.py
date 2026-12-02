@@ -30,18 +30,14 @@ def test_unconfigured_service_is_not_ready():
 
 
 def test_service_ready_only_when_all_dependencies_are_ready():
-    with TestClient(
-        create_app(dict.fromkeys(("postgresql", "redis", "worker"), healthy))
-    ) as client:
+    with TestClient(create_app(dict.fromkeys(("postgresql", "worker"), healthy))) as client:
         assert client.get("/v1/health").status_code == 200
         assert client.get("/v1/health").json()["status"] == "ready"
         assert "/v1/health" in client.get("/openapi.json").json()["paths"]
 
 
 def test_probe_failure_is_unavailable_without_leaking_exception():
-    with TestClient(
-        create_app({"postgresql": failing, "redis": healthy, "worker": healthy})
-    ) as client:
+    with TestClient(create_app({"postgresql": failing, "worker": healthy})) as client:
         response = client.get("/v1/health")
         assert response.status_code == 503
         assert response.json()["components"]["postgresql"] == "unavailable"

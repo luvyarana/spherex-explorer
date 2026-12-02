@@ -31,8 +31,8 @@ The requirements pin direct dependencies, not a complete transitive lock.
 API tests skip when their optional service dependencies are absent.
 Run `tests/test_api_submissions.py` as well to verify submission routing.
 
-`create_app(probes=...)` accepts asynchronous boolean probes for PostgreSQL,
-Redis and a recent worker heartbeat. All must return `True` for
+`create_app(probes=...)` accepts asynchronous boolean probes for PostgreSQL
+and a recent worker heartbeat. All must return `True` for
 `GET /v1/health` to return 200. Missing, false, failed or timed-out probes
 return 503. Probes run concurrently with a two-second timeout each. Responses
 contain coarse component states only. Production adapters are not yet wired,
@@ -138,3 +138,14 @@ committed. The returned status URL reported `queued` to the caller
 allowed to read it. A simulated grant failure rolled back both rows.
 This check covers submission and status lookup. Worker dispatch,
 download and observation publication require the worker integration.
+
+
+## PostgreSQL job dispatch
+
+PostgreSQL is the queue and the source of job state and typed error codes.
+The API commits the queued job before returning HTTP 202. Task 31 workers
+poll PostgreSQL and claim eligible jobs in a short transaction using row
+locks with `SKIP LOCKED`. Workers run the job after the claim commits.
+The lease and attempt token let workers reclaim expired work and prevent
+stale attempts from publishing results. Task 31 owns the claim, heartbeat
+and retry implementation.

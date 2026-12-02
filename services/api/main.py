@@ -28,7 +28,7 @@ from services.api.contracts import (
     TrackDetail,
 )
 
-COMPONENTS = ("postgresql", "redis", "worker")
+COMPONENTS = ("postgresql", "worker")
 Probe = Callable[[], Awaitable[bool]]
 
 
