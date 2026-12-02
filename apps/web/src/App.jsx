@@ -60,6 +60,9 @@ function SkyMap({ observations, selected, onSelect }) {
 export default function App() {
   const [observations, setObservations] = useState([])
   const [selected, setSelected] = useState(null)
+  const observation = observations.find(
+    (row) => row.observation_id === selected,
+  )
   const [status, setStatus] = useState(
     'Enter a sky region to find observations.',
   )
@@ -222,6 +225,25 @@ export default function App() {
             </li>
           ))}
         </ul>
+      )}
+      {observation && (
+        <section aria-labelledby="observation-details">
+          <h2 id="observation-details">Selected observation</h2>
+          <p>{observation.archive_id}</p>
+          <dl>
+            <dt>Exposure midpoint</dt>
+            <dd>{observation.observation_time}</dd>
+            <dt>ICRS centre</dt>
+            <dd>
+              RA {observation.ra_center_deg.toFixed(4)}°, Dec{' '}
+              {observation.dec_center_deg.toFixed(4)}°
+            </dd>
+            <dt>Band</dt>
+            <dd>{observation.band}</dd>
+            <dt>Product</dt>
+            <dd>{observation.product}</dd>
+          </dl>
+        </section>
       )}
       {nextPage && (
         <button
