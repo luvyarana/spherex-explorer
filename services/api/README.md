@@ -68,3 +68,10 @@ grant_access)` after authorizing the request. Pass a dedicated database
 connection and a callback that records access with that connection.
 The job and its access grant commit together, and a grant failure rolls
 back the job. The job parameters carry `archive_url` for the worker.
+
+Pass `PostgresIngestSubmission(pool.acquire, authorize_ingest)` as the
+`submissions` argument to `create_app`. The authorization callback
+receives the validated request and credentials and returns the grant
+writer for the authorized caller. It raises on denial before the adapter
+acquires a database connection. Provide `other_submissions` to delegate
+comparison and measurement requests.
