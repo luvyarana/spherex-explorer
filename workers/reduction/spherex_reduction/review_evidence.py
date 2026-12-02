@@ -52,7 +52,7 @@ from .epoch_detections import ARCSEC_PER_RAD, EpochDetection
 from .motion import MotionEstimate, MotionRegime
 from .quality import bit_counts, flag_bits, reject_mask
 from .track_quality import assess_track
-from .wcs import celestial_wcs, sky_to_pixel
+from .wcs import celestial_wcs, observer_position_km, sky_to_pixel
 
 FORMAT_VERSION = "1.1"  # 1.1: missing epochs carry a near-miss detection
 #: a rate this close to either end of the window (as a fraction of that end)
@@ -82,6 +82,7 @@ class InputPlane:
     bits: Mapping[str, int]
     fits_uri: str | None = None
     sha256: str | None = None
+    observer_km: tuple[float, float, float] | None = None  # spacecraft, for parallax
 
 
 def input_plane(
@@ -102,7 +103,7 @@ def input_plane(
             bits = flag_bits(hdus["FLAGS"].header)
         return InputPlane(
             archive_id or path.name.removesuffix(".fits"), celestial_wcs(header), shape, flags,
-            bits or {}, str(path), sha256,
+            bits or {}, str(path), sha256, observer_position_km(header),
         )  # fmt: skip
 
 
@@ -207,8 +208,7 @@ class _Fit:
         self.fit = fit_track(self.plane, detections, self.origin)
 
     def predict(self, t: Time, observer_km=None) -> tuple[np.ndarray, np.ndarray]:
-        # a missing epoch's observer is not known here: without it, a fitted
-        # parallax term contributes nothing to that prediction
+        # without the observer position a fitted parallax term contributes nothing
         return self.fit.predict(t, observer_km)
 
     def to_sky(self, xy: np.ndarray, cov: np.ndarray) -> SkyPrediction:
@@ -301,14 +301,16 @@ def build_review_packet(
     missing = []
     for archive_id in track.missing_epochs:
         t = epoch_times.get(archive_id)
-        predicted = None if t is None else fit.to_sky(*fit.predict(t))
+        plane = planes.get(archive_id)
+        # the plane's header gives the spacecraft position, so the prediction carries parallax
+        observer = None if plane is None else plane.observer_km
+        predicted = None if t is None else fit.to_sky(*fit.predict(t, observer))
         inspection = reason = nearest = None
         # a detection that was found but fell outside the gate must not read as "not detected"
         near = [fit.evidence(d) for d in detections.values() if d.archive_id == archive_id]
         near = [e for e in near if e.chi2 <= NEAR_MISS_CHI2]
         if near:
             nearest = annotate(min(near, key=lambda e: (e.chi2, e.key)))
-        plane = planes.get(archive_id)
         if predicted is not None and plane is not None:
             sky = SkyCoord(predicted.ra_deg, predicted.dec_deg, unit="deg")
             x, y = (float(v) for v in sky_to_pixel(plane.wcs, sky))

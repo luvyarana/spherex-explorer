@@ -99,7 +99,8 @@ Why 4σ and not 3σ: a stationary pair only fails the stationary test past
   task 22.
 - The inverse-distance prior suits the main belt and beyond; near-Earth
   objects (w ≫ 1) need a wider prior.
-- A missing epoch's prediction in the A14 packet has no observer position,
-  so it omits the parallax term (up to ~1″ for the main belt).
+- The A14 packet predicts a missing epoch with the spacecraft position from
+  that epoch's input plane; without a plane the parallax term is left out
+  (up to ~1″ for the main belt).
 - Every pair of epochs is tried as a seed: fine for the tens of detections
   per field in fixtures; real fields will need a spatial index on the seeds.
