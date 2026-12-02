@@ -102,3 +102,9 @@ epochs and alternatives, provisional status, motion rates and covariance
 when available. The injected `candidates` service applies visibility and
 filtering. A missing or concealed track returns 404. Production data
 wiring and track spectra and light curves are pending.
+
+Source spectrum and light curve routes read through the injected
+`source_science` service. Responses carry signed flux in µJy, wavelength
+in µm, timestamps with timezones and measurement status. Light curve
+points also carry passband keys and upper-limit metadata. The service
+must enforce visibility and use validated passband keys.

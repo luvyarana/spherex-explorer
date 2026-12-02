@@ -19,8 +19,10 @@ from services.api.contracts import (
     ObservationPage,
     ObservationQuery,
     RunProvenance,
+    SourceLightCurve,
     SourcePage,
     SourceQuery,
+    SourceSpectrum,
     TrackDetail,
 )
 
@@ -82,6 +84,18 @@ class CandidateReadService(Protocol):
     async def get_track(self, track_id: UUID, authorization: str | None) -> TrackDetail | None: ...
 
 
+class SourceScienceService(Protocol):
+    """Return only science products visible to the caller."""
+
+    async def spectrum(
+        self, source_id: UUID, authorization: str | None
+    ) -> SourceSpectrum | None: ...
+
+    async def light_curve(
+        self, source_id: UUID, authorization: str | None
+    ) -> SourceLightCurve | None: ...
+
+
 def create_app(
     probes: Mapping[str, Probe] | None = None,
     *,
@@ -91,6 +105,7 @@ def create_app(
     observation_search: ObservationSearchService | None = None,
     provenance: ProvenanceService | None = None,
     candidates: CandidateReadService | None = None,
+    source_science: SourceScienceService | None = None,
 ) -> FastAPI:
     """Build an API; probes verify connectivity and a recent worker heartbeat."""
     checks = dict(probes or {})
@@ -205,6 +220,34 @@ def create_app(
         if track.track_id != track_id:
             raise HTTPException(500, detail={"code": "TRACK_ID_MISMATCH"})
         return track
+
+    @app.get("/v1/sources/{source_id}/spectrum", response_model=SourceSpectrum)
+    async def read_spectrum(
+        source_id: UUID,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> SourceSpectrum:
+        if source_science is None:
+            raise HTTPException(503, detail={"code": "SOURCE_SCIENCE_UNAVAILABLE"})
+        result = await source_science.spectrum(source_id, authorization)
+        if result is None:
+            raise HTTPException(404, detail={"code": "SOURCE_NOT_FOUND"})
+        if result.source_id != source_id:
+            raise HTTPException(500, detail={"code": "SOURCE_ID_MISMATCH"})
+        return result
+
+    @app.get("/v1/sources/{source_id}/lightcurve", response_model=SourceLightCurve)
+    async def read_light_curve(
+        source_id: UUID,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> SourceLightCurve:
+        if source_science is None:
+            raise HTTPException(503, detail={"code": "SOURCE_SCIENCE_UNAVAILABLE"})
+        result = await source_science.light_curve(source_id, authorization)
+        if result is None:
+            raise HTTPException(404, detail={"code": "SOURCE_NOT_FOUND"})
+        if result.source_id != source_id:
+            raise HTTPException(500, detail={"code": "SOURCE_ID_MISMATCH"})
+        return result
 
     @app.get("/health", tags=["Health"], deprecated=True)
     async def health_check() -> dict:

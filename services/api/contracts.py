@@ -199,3 +199,35 @@ class TrackDetail(CandidateSummary):
     rate_covariance: tuple[tuple[FiniteRate, FiniteRate], tuple[FiniteRate, FiniteRate]] | None = (
         None
     )
+
+
+class SpectrumSample(Contract):
+    archive_id: str
+    observation_time: AwareDatetime
+    status: Literal["measured", "masked", "no_coverage"]
+    wavelength_um: FiniteRate | None = None
+    bandwidth_um: FiniteRate | None = None
+    flux_ujy: FiniteRate | None = None
+    flux_uncertainty_ujy: FiniteRate | None = None
+    wavelength_provenance: str | None = None
+    response_provenance: str | None = None
+
+
+class LightCurveSample(SpectrumSample):
+    status: Literal["measured", "masked", "no_coverage", "upper_limit"]
+    plane_selector: str
+    passband_key: str | None = None
+    upper_limit_ujy: FiniteRate | None = None
+    limit_sigma: FiniteRate | None = None
+    limit_confidence: FiniteRate | None = None
+    flux_method: str | None = None
+
+
+class SourceSpectrum(Contract):
+    source_id: UUID
+    samples: list[SpectrumSample]
+
+
+class SourceLightCurve(Contract):
+    source_id: UUID
+    points: list[LightCurveSample]
