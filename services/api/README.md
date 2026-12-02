@@ -62,3 +62,9 @@ Level 2 FITS product. It uses the downloader's product URL validation,
 then delegates to the submission service. The service authorizes and
 commits the ingest job before the route returns 202. Downloading belongs
 to the worker.
+
+The ingest submission service can call `enqueue_ingest(db, request,
+grant_access)` after authorizing the request. Pass a dedicated database
+connection and a callback that records access with that connection.
+The job and its access grant commit together, and a grant failure rolls
+back the job. The job parameters carry `archive_url` for the worker.
