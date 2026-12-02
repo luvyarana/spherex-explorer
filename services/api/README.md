@@ -162,14 +162,15 @@ ingest jobs, so a queued job with an early input link reports none.
 
 ### Run the ingest worker locally
 
-Install `asyncpg` in the project Python environment and apply the database
-schema through v2.2. Configure spectral band rows named by detector, such
-as `D2`. Set `SPHEREX_DATABASE_URL` for the worker connection, then run:
+Apply the database schema through v2.2 and the detector bands, set
+`SPHEREX_DATABASE_URL`, then run the worker:
 
 ```sh
-PYTHONPATH=workers/reduction python -m spherex_reduction.ingest_worker /path/to/fits-store
+psql "$SPHEREX_DATABASE_URL" -f docs/database/seed_spectral_bands.sql
+uv run python -m spherex_reduction.ingest_worker /path/to/fits-store
 ```
 
+Without the band rows every job fails with `DETECTOR_BAND_NOT_CONFIGURED`.
 Add `--once` to process at most one eligible job. The storage directory
 must be available to downstream science processes.
 
@@ -177,6 +178,38 @@ Worker defaults:
 - `--lease-seconds 600` (10 minutes): bounds crash recovery while giving FITS downloads headroom.
 - `--heartbeat-interval 60` (1 minute): renews the active owner's lease ~10 times per lease window during downloads (`renew_lease`).
 - `--poll-interval 2` (2 seconds): balances queue responsiveness against idle PostgreSQL polling load.
+
+**Retries.** Each attempt's download already retries transient failures
+three times with growing waits (`download_product`). A job whose download
+still fails transiently becomes `retrying` and is claimed again on the next
+poll, at most three attempts in all. A job whose worker dies keeps its lease
+until it expires, is then claimed again, and after three attempts fails with
+`ATTEMPT_LIMIT`. An unexpected error in one job is logged and the worker
+carries on; a lost database connection is reopened.
+
+**Reason codes** a client can see in `reason_code`:
+
+| Code | State | Meaning |
+| --- | --- | --- |
+| `ARCHIVE_UNAVAILABLE` | `retrying`, then `failed` | network error, timeout, incomplete download, HTTP 429 or 5xx |
+| `ARCHIVE_PRODUCT_NOT_FOUND` | `rejected` | HTTP 404 |
+| `ARCHIVE_REQUEST_REJECTED` | `rejected` | any other HTTP error |
+| `INVALID_ARCHIVE_PRODUCT` | `rejected` | the URL or product failed validation |
+| `NOT_A_FITS_PRODUCT` | `rejected` | no readable `IMAGE` extension with `DETECTOR` |
+| `DETECTOR_BAND_NOT_CONFIGURED` | `failed` | no `spectral_band` row for the detector |
+| `ARCHIVE_CHECKSUM_MISMATCH` | `rejected` | the archive ID is stored with a different SHA-256 |
+| `LOCAL_STORAGE_ERROR` | `failed` | the store directory could not be written |
+| `ATTEMPT_LIMIT` | `failed` | three attempts used |
+
+**Disk.** Each attempt downloads to `<store>/<lease token>/`. Only a file that
+becomes a stored observation is kept; every other download (failed,
+refused, fenced, or a duplicate of an observation already stored) is
+removed when its attempt ends.
+
+**Liveness.** The worker names its PostgreSQL connection
+`spherex-ingest-worker`; `ingest_worker.worker_connected(db)` is true while
+one is connected, even with an empty queue, and is the API's `worker`
+readiness probe.
 
 #### Task 31 scope boundary
 
@@ -187,17 +220,8 @@ A24 governs the schema/persistence lease and publication contract. Classical
 worker execution for `comparison` and `measurement` jobs belongs to A25 and is
 not claimed by `ingest_worker`.
 
-Verified on PostgreSQL 17.11 using a cached Ophelia DR1 FITS file in place
-of the network download. A queued job and a job with an expired lease
-both reached `succeeded` and exposed the same observation UUID through
-the status adapter. The database held one observation and one footprint,
-with one input link per job. The worker returned no work on the empty
-queue.
-
-Concurrent claims, lease expiration/reclaim, stale-worker fencing, heartbeat
-lease renewal, retry/error classification, and atomic publication rollback are
-verified against PostgreSQL 17 via:
-
-```sh
-SPHEREX_TEST_DATABASE_URL=postgresql://... PYTHONPATH=workers/reduction pytest tests/test_ingest_worker_integration.py
-```
+`tests/test_ingest_worker_integration.py` covers concurrent claims, lease
+expiry and reclaim, stale-worker fencing, heartbeat renewal, error
+classification by HTTP code, the attempt limit, atomic publication
+rollback, download clean-up, the poll loop surviving an unexpected error and
+the liveness probe. CI runs it against PostgreSQL 17.
