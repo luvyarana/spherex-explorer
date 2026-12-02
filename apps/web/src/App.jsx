@@ -101,6 +101,7 @@ export default function App() {
   const [status, setStatus] = useState(
     'Enter a sky region to find observations.',
   )
+  const [formError, setFormError] = useState('')
   const [nextPage, setNextPage] = useState(null)
   const [loading, setLoading] = useState(false)
   const pending = useRef(null)
@@ -113,7 +114,7 @@ export default function App() {
     const dec = Number(values.get('dec_deg'))
     const radius = Number(values.get('radius_deg'))
     if (!validPosition(ra, dec) || !(radius > 0 && radius <= 180)) {
-      setStatus(
+      setFormError(
         'Use RA from 0 to less than 360°, Dec from −90 to 90°, and radius above 0°.',
       )
       return
@@ -126,7 +127,7 @@ export default function App() {
     const start = values.get('start')
     const end = values.get('end')
     if (start && end && start >= end) {
-      setStatus('The start time must be earlier than the end time.')
+      setFormError('The start time must be earlier than the end time.')
       return
     }
     for (const key of ['start', 'end']) {
@@ -137,6 +138,7 @@ export default function App() {
       const value = values.get(key).trim()
       if (value) query.set(key, value)
     }
+    setFormError('')
     setSearchCentre({ ra, dec })
     setObservations([])
     setSelected(null)
@@ -189,7 +191,7 @@ export default function App() {
   return (
     <main className="app">
       <h1>SPHEREx Explorer</h1>
-      <form onSubmit={search}>
+      <form onSubmit={search} onChange={() => setFormError('')}>
         <label>
           RA (°)
           <input
@@ -241,6 +243,7 @@ export default function App() {
         </label>
         <button type="submit">Search</button>
       </form>
+      {formError && <p role="alert">{formError}</p>}
       <p role="status">{status}</p>
       <SkyMap
         observations={observations}
