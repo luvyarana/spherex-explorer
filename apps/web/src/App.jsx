@@ -137,14 +137,18 @@ export default function App() {
     })
     const start = values.get('start')
     const end = values.get('end')
-    if (start && end && start >= end) {
+    const startMs = start ? Date.parse(start + 'Z') : null
+    const endMs = end ? Date.parse(end + 'Z') : null
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+      setFormError('Enter valid UTC dates and times.')
+      return
+    }
+    if (startMs !== null && endMs !== null && startMs >= endMs) {
       setFormError('The start time must be earlier than the end time.')
       return
     }
-    for (const key of ['start', 'end']) {
-      const value = values.get(key)
-      if (value) query.set(key, new Date(value + 'Z').toISOString())
-    }
+    if (startMs !== null) query.set('start', new Date(startMs).toISOString())
+    if (endMs !== null) query.set('end', new Date(endMs).toISOString())
     for (const key of ['band', 'product']) {
       const value = values.get(key).trim()
       if (value) query.set(key, value)
