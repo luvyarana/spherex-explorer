@@ -184,9 +184,27 @@ export default function App() {
       })
       if (!response.ok) throw new Error('Search unavailable')
       const page = await response.json()
-      const rows = page.observations.filter((row) =>
-        validPosition(row.ra_center_deg, row.dec_center_deg),
-      )
+      const rows = page?.observations
+      if (
+        !Array.isArray(rows) ||
+        rows.some(
+          (row) =>
+            !row ||
+            ![
+              'observation_id',
+              'archive_id',
+              'observation_time',
+              'band',
+              'product',
+            ].every((key) => typeof row[key] === 'string' && row[key].trim()) ||
+            !validPosition(row.ra_center_deg, row.dec_center_deg) ||
+            (row.capabilities !== undefined &&
+              (!Array.isArray(row.capabilities) ||
+                row.capabilities.some((value) => typeof value !== 'string'))),
+        )
+      ) {
+        throw new Error('Invalid observation response')
+      }
       if (controller.signal.aborted) return
       signal.throwIfAborted()
       const byId = new Map(previousRows.map((row) => [row.observation_id, row]))
