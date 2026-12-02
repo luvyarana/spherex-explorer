@@ -75,3 +75,10 @@ receives the validated request and credentials and returns the grant
 writer for the authorized caller. It raises on denial before the adapter
 acquires a database connection. Provide `other_submissions` to delegate
 comparison and measurement requests.
+
+`GET /v1/observations` accepts a sky cone, timezone-aware `start` and `end`,
+`band`, `product`, `limit` and `offset`. The injected `observation_search`
+service applies visibility, region and time filters before pagination.
+Results include public UUIDs, archive IDs, observation midpoints, sky
+centres and reported capabilities. The route returns 503 until that
+service is configured.

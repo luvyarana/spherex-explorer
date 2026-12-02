@@ -1,9 +1,10 @@
 """Bounded Appendix A requests; science eligibility is checked after validation."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from spherex_reduction.archive import archive_product_identity
 
@@ -89,11 +90,10 @@ class JobStatus(Contract):
     output_track_ids: list[UUID] = Field(default_factory=list)
 
 
-class SourceQuery(Contract):
+class SkyPageQuery(Contract):
     ra_deg: FiniteRA | None = None
     dec_deg: FiniteDec | None = None
     radius_deg: float | None = Field(default=None, gt=0, le=180, allow_inf_nan=False)
-    observation_id: UUID | None = None
     limit: int = Field(default=50, ge=1, le=100)
     offset: int = Field(default=0, ge=0)
 
@@ -105,6 +105,10 @@ class SourceQuery(Contract):
         return self
 
 
+class SourceQuery(SkyPageQuery):
+    observation_id: UUID | None = None
+
+
 class SourceSummary(Contract):
     source_id: UUID
     ra_deg: FiniteRA
@@ -113,4 +117,33 @@ class SourceSummary(Contract):
 
 class SourcePage(Contract):
     sources: list[SourceSummary]
+    next_offset: int | None = Field(default=None, ge=0)
+
+
+class ObservationQuery(SkyPageQuery):
+    start: AwareDatetime | None = None
+    end: AwareDatetime | None = None
+    band: str | None = Field(default=None, min_length=1, max_length=64)
+    product: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_time_range(self):
+        if self.start is not None and self.end is not None and self.start >= self.end:
+            raise ValueError("Start must precede end.")
+        return self
+
+
+class ObservationSummary(Contract):
+    observation_id: UUID
+    archive_id: str
+    observation_time: datetime
+    ra_center_deg: FiniteRA
+    dec_center_deg: FiniteDec
+    band: str
+    product: str
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class ObservationPage(Contract):
+    observations: list[ObservationSummary]
     next_offset: int | None = Field(default=None, ge=0)

@@ -14,6 +14,8 @@ from services.api.contracts import (
     IngestRequest,
     JobStatus,
     MeasurementRequest,
+    ObservationPage,
+    ObservationQuery,
     SourcePage,
     SourceQuery,
 )
@@ -54,12 +56,21 @@ class SourceSearchService(Protocol):
     async def search(self, query: SourceQuery, authorization: str | None) -> SourcePage: ...
 
 
+class ObservationSearchService(Protocol):
+    """Search the observations and capabilities visible to the caller."""
+
+    async def search(
+        self, query: ObservationQuery, authorization: str | None
+    ) -> ObservationPage: ...
+
+
 def create_app(
     probes: Mapping[str, Probe] | None = None,
     *,
     submissions: SubmissionService | None = None,
     job_status: JobStatusService | None = None,
     source_search: SourceSearchService | None = None,
+    observation_search: ObservationSearchService | None = None,
 ) -> FastAPI:
     """Build an API; probes verify connectivity and a recent worker heartbeat."""
     checks = dict(probes or {})
@@ -72,6 +83,19 @@ def create_app(
             raise HTTPException(503, detail={"code": "SUBMISSION_UNAVAILABLE"})
         job_id = await submissions.submit(kind, payload, authorization)
         return AcceptedJob(job_id=job_id, status_url=f"/v1/jobs/{job_id}")
+
+    @app.get(
+        "/v1/observations",
+        response_model=ObservationPage,
+        responses={503: {"description": "Observation search service unavailable"}},
+    )
+    async def search_observations(
+        query: Annotated[ObservationQuery, Query()],
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> ObservationPage:
+        if observation_search is None:
+            raise HTTPException(503, detail={"code": "OBSERVATION_SEARCH_UNAVAILABLE"})
+        return await observation_search.search(query, authorization)
 
     @app.post("/v1/observations/ingest", status_code=202, response_model=AcceptedJob)
     async def ingest_observation(
