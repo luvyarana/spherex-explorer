@@ -1,13 +1,22 @@
 """Provisional Gaussian limits for fixed-position aperture photometry."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 from statistics import NormalDist
 
 from astropy.coordinates import SkyCoord
+from astropy.io import fits
+from astropy.time import Time
 
-from spherex_reduction.photometry import ApertureMeasurement, measure_fits_aperture
+from spherex_reduction.photometry import (
+    ApertureError,
+    ApertureMeasurement,
+    ApertureReason,
+    measure_fits_aperture,
+)
+from spherex_reduction.wcs import observation_midpoint
 
 
 @dataclass(frozen=True)
@@ -72,3 +81,47 @@ def measure_fixed_position(
         else gaussian_aperture_upper_limit(aperture, sigma_multiplier=limit_sigma)
     )
     return FixedPositionMeasurement(aperture, upper_limit)
+
+
+@dataclass(frozen=True)
+class TrackPositionMeasurement:
+    observation_time: Time
+    position: SkyCoord
+    measurement: FixedPositionMeasurement
+
+
+def measure_track_position(
+    path: str | Path,
+    position_at: Callable[[Time], SkyCoord],
+    *,
+    radius: float,
+    annulus: tuple[float, float],
+    limit_sigma: float | None = None,
+    correct_epsf: bool = False,
+) -> TrackPositionMeasurement:
+    """Measure a caller-validated trajectory at the FITS exposure midpoint.
+
+    The caller supplies an ephemeris or validated track prediction. No
+    trajectory fitting, extrapolation policy or trailing correction is applied.
+    Aperture errors retain their typed masked/no-coverage/invalid-input reasons.
+    """
+    with fits.open(path, lazy_load_hdus=True) as hdus:
+        midpoint = observation_midpoint(hdus["IMAGE"].header).utc
+    position = position_at(midpoint)
+    if not isinstance(position, SkyCoord) or not position.isscalar:
+        raise ApertureError(
+            ApertureReason.INVALID_INPUT, "Track prediction must return one scalar SkyCoord."
+        )
+    if not (isfinite(position.icrs.ra.deg) and isfinite(position.icrs.dec.deg)):
+        raise ApertureError(
+            ApertureReason.INVALID_INPUT, "Track prediction must have finite sky coordinates."
+        )
+    measurement = measure_fixed_position(
+        path,
+        position,
+        radius=radius,
+        annulus=annulus,
+        limit_sigma=limit_sigma,
+        correct_epsf=correct_epsf,
+    )
+    return TrackPositionMeasurement(midpoint, position, measurement)
