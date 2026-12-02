@@ -49,7 +49,8 @@ def test_the_variance_adds_both_inputs_and_the_scale_error():
     d = difference()
     var = difference_variance(d)
     a, b = d.reference, d.target
-    expected = b.variance + d.scale**2 * a.variance + (a.science * d.scale_uncertainty) ** 2
+    sky = np.nanmedian(a.science[d.valid])
+    expected = b.variance + d.scale**2 * a.variance + ((a.science - sky) * d.scale_uncertainty) ** 2
     assert np.allclose(var[d.valid], expected[d.valid])
     assert np.isnan(var[~d.valid]).all()
     # the reference was smoothed: its per-pixel variance fell, as the kernel says
@@ -105,3 +106,14 @@ def test_the_artifact_carries_variance_mask_and_provenance(tmp_path):
         assert np.allclose(hdus["VARIANCE"].data, qd.variance, equal_nan=True, rtol=1e-6)
     with pytest.raises(OSError):
         write_difference_fits(qd, path)  # never overwrites
+
+
+def test_the_scale_error_does_not_charge_the_sky():
+    # c is fitted after k, so a brighter sky in the reference must not add
+    # noise through k's uncertainty: only light above the sky carries it
+    d = replace(difference(), scale_uncertainty=0.05)
+    bright = replace(
+        d,
+        reference=AlignedImage(d.reference.science + 10.0, d.reference.variance, d.reference.valid),
+    )
+    assert np.allclose(difference_variance(bright), difference_variance(d), equal_nan=True)
