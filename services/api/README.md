@@ -149,3 +149,9 @@ locks with `SKIP LOCKED`. Workers run the job after the claim commits.
 The lease and attempt token let workers reclaim expired work and prevent
 stale attempts from publishing results. Task 31 owns the claim, heartbeat
 and retry implementation.
+
+On PostgreSQL 17.11, a seeded queued ingest job returned an empty
+`output_observation_ids` list even with an observation link present.
+After setting the job to `succeeded`, the status adapter returned the
+linked observation's public UUID. This verifies the status lookup with
+seeded rows. The full ingest lifecycle awaits the Task 31 worker.
