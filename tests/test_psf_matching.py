@@ -25,6 +25,8 @@ from spherex_reduction.psf_matching import (
     MAX_FLUX_BIAS,
     MAX_INJECTION_BIAS,
     MAX_MODEL_ERROR_PIX,
+    MAX_PEAK_SCATTER,
+    MAX_PROFILE_ERROR,
     MatchReason,
     _convolve,
     match_psf_and_scale,
@@ -107,6 +109,58 @@ def test_undersampled_stars_resampled_by_a_sub_pixel_shift_open_with_a_small_jit
     assert result.open, result.diagnostics()
     assert 0.05 < result.model_error_pix < MAX_MODEL_ERROR_PIX
     assert result.heldout_residual_chi2 == pytest.approx(1.0, abs=0.3)  # held-out agree
+    # star peaks need a profile error on top, and held-out peaks then behave
+    assert 0 < result.profile_error <= MAX_PROFILE_ERROR
+    assert result.heldout_peak_scatter <= MAX_PEAK_SCATTER
+
+
+def test_bright_stars_do_not_leave_the_matched_peaks_too_sharp():
+    # with photon noise, inverse-variance weights let the faint wings set the
+    # kernel and the peaks stayed ~10% too bright (the real pairs showed 12%);
+    # weighting every star equally removes that bias
+    rng = np.random.default_rng(5)
+    stars = [(x, y, f * (40 if rng.random() < 0.15 else 1)) for x, y, f in star_positions()]
+    ref = pixel_integrated(stars, 1.2, seed=1)
+    seen = pixel_integrated([(x + 0.22, y + 0.22, f) for x, y, f in stars], 1.2, seed=2)
+    back = ndimage.shift(seen.science, (-0.22, -0.22), order=1, mode="nearest")
+    var = seen.variance * 0.48 + 0.02 * np.clip(back, 0, None)  # stars' own photon noise
+    m = match_psf_and_scale(grid(), ref, AlignedImage(back, var, seen.valid))
+    model = m.scale * m.reference.science
+    diff = m.target.science - model - m.background_offset
+    share = []
+    for x, y, _ in stars:
+        cx, cy = int(round(x)), int(round(y))
+        box = model[cy - 1 : cy + 2, cx - 1 : cx + 2]
+        j, i = np.unravel_index(np.argmax(box), box.shape)
+        share.append(diff[cy - 1 + j, cx - 1 + i] / (box[j, i] - m.background_offset))
+    assert abs(np.median(share)) < 0.03
+
+
+def test_profile_error_is_a_share_of_the_star_above_the_median():
+    from spherex_reduction.psf_matching import model_error_variance
+
+    flat = np.full((9, 9), 2.0)
+    star = flat.copy()
+    star[4, 4] = 12.0  # 10 above the median
+    assert np.allclose(model_error_variance(flat, 0.0, 0.1), 0.0)
+    v = model_error_variance(star, 0.0, 0.1)
+    assert v[4, 4] == pytest.approx(1.0)  # (0.1 x 10)^2
+    assert v[0, 0] == 0.0
+
+
+def test_scattered_held_out_peaks_close_the_gate(monkeypatch):
+    import spherex_reduction.psf_matching as pm
+
+    stars = star_positions()
+    ref = pixel_integrated(stars, 1.2, seed=1)
+    seen = pixel_integrated([(x + 0.22, y + 0.22, f) for x, y, f in stars], 1.2, seed=2)
+    back = ndimage.shift(seen.science, (-0.22, -0.22), order=1, mode="nearest")
+    tgt = AlignedImage(back, seen.variance * (0.78**2 + 0.22**2) ** 2, seen.valid)
+    opened = match_psf_and_scale(grid(), ref, tgt)
+    assert opened.open
+    monkeypatch.setattr(pm, "MAX_PEAK_SCATTER", 0.5 * opened.heldout_peak_scatter)
+    result = match_psf_and_scale(grid(), ref, tgt)
+    assert not result.open and result.reason is MatchReason.PSF_RESIDUAL_TOO_LARGE
 
 
 def test_identical_sampling_needs_no_model_error():

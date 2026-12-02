@@ -45,16 +45,16 @@ def test_the_variance_qualifies_and_significance_is_released():
     assert np.nanstd(z[qd.blank]) == pytest.approx(1.0, abs=0.1)
 
 
-def test_the_variance_adds_both_inputs_the_scale_and_the_model_error():
+def test_the_variance_adds_both_inputs_the_scale_and_both_model_errors():
     d = difference()
     var = difference_variance(d)
     a, b = d.reference, d.target
     sky = np.nanmedian(a.science[d.valid])
     expected = b.variance + d.scale**2 * a.variance + ((a.science - sky) * d.scale_uncertainty) ** 2
-    sigma_m = 0.2  # this pair needs none (the pixel kernel matches it); set one to see it added
-    d = replace(d, match={**d.match, "model_error_pix": sigma_m})
+    # this pair needs none (the pixel kernel matches it); set both terms to see them added
+    d = replace(d, match={**d.match, "model_error_pix": 0.2, "profile_error": 0.05})
     var = difference_variance(d)
-    expected += model_error_variance(d.scale * a.science, sigma_m)
+    expected += model_error_variance(d.scale * a.science, 0.2, 0.05)
     assert np.allclose(var[d.valid], expected[d.valid], equal_nan=True)
     assert np.isfinite(var[d.valid]).all()  # a mask does not blank its neighbours
     assert np.isnan(var[~d.valid]).all()
