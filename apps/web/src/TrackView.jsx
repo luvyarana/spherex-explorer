@@ -10,6 +10,14 @@ function validPosition(position) {
   )
 }
 
+// rate ± 1 sigma from the covariance diagonal; "—" when no fit is stored
+function rate(value, variance) {
+  const shown = Number(value.toFixed(3))
+  return Number.isFinite(variance) && variance >= 0
+    ? `${shown} ± ${Number(Math.sqrt(variance).toFixed(3))}`
+    : `${shown} (uncertainty —)`
+}
+
 function positionLabel(position) {
   return position
     ? `RA ${position.ra_deg}°, Dec ${position.dec_deg}°`
@@ -94,6 +102,7 @@ export default function TrackView({ track, setTrack }) {
       <p role="status">{status}</p>
       {track && (
         <>
+          <p>Track {track.track_id}</p>
           <p>
             {track.review_state}
             {track.provisional && ' · Provisional motion'}
@@ -102,8 +111,16 @@ export default function TrackView({ track, setTrack }) {
           {track.east_rate_arcsec_per_hour != null &&
             track.north_rate_arcsec_per_hour != null && (
               <p>
-                Motion (arcsec/hour): east {track.east_rate_arcsec_per_hour},
-                north {track.north_rate_arcsec_per_hour}
+                Motion (arcsec/hour, ±1σ): east{' '}
+                {rate(
+                  track.east_rate_arcsec_per_hour,
+                  track.rate_covariance?.[0]?.[0],
+                )}
+                , north{' '}
+                {rate(
+                  track.north_rate_arcsec_per_hour,
+                  track.rate_covariance?.[1]?.[1],
+                )}
               </p>
             )}
           <ol aria-label="Track epochs">
