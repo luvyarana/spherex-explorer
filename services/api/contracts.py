@@ -86,6 +86,7 @@ class JobStatus(Contract):
     stage: str | None = None
     reason_code: str | None = None
     retryable: bool = False
+    output_observation_ids: list[UUID] = Field(default_factory=list)
     output_source_ids: list[UUID] = Field(default_factory=list)
     output_track_ids: list[UUID] = Field(default_factory=list)
 

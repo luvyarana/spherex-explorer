@@ -29,9 +29,15 @@ class PostgresJobStatus:
         await self._authorize(job_id, authorization)
         row = await self._db.fetchrow(
             """
-            SELECT status AS state, reason_code
-            FROM comparison_job
-            WHERE public_id = $1
+            SELECT j.status AS state, j.reason_code,
+                   CASE WHEN j.job_type = 'ingest' AND j.status = 'succeeded' THEN ARRAY(
+                       SELECT o.public_id
+                       FROM comparison_input i JOIN observation o USING (observation_id)
+                       WHERE i.job_id = j.job_id
+                       ORDER BY i.input_order
+                   ) ELSE ARRAY[]::uuid[] END AS output_observation_ids
+            FROM comparison_job j
+            WHERE j.public_id = $1
             """,
             job_id,
         )
@@ -42,4 +48,5 @@ class PostgresJobStatus:
             state=row["state"],
             reason_code=row["reason_code"],
             retryable=row["state"] == "retrying",
+            output_observation_ids=row["output_observation_ids"],
         )
