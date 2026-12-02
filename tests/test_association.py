@@ -308,3 +308,80 @@ def test_pair_prefilter_changes_no_result(monkeypatch):
         monkeypatch.undo()
         assert fast == slow
         assert len(fast.tracks) >= 3
+
+
+# --- spacecraft parallax ---------------------------------------------------------------
+
+ORBIT_KM = 7000.0  # radius of a low circular orbit
+ORBIT_HOURS = 98.0 / 60.0
+
+
+def _orbit(hours: float) -> tuple[float, float, float]:
+    """A polar circular orbit, geocentric km."""
+    phase = 2 * np.pi * hours / ORBIT_HOURS
+    return (ORBIT_KM * np.cos(phase), 0.0, ORBIT_KM * np.sin(phase))
+
+
+def _seen_from_orbit(hours_list, distance_au=2.5, rate=23.0, pa=75.0, sigma=0.05):
+    """A mover's apparent positions, shifted by parallax as seen from the orbit."""
+    from spherex_reduction.association import TangentPlane, parallax_shift
+
+    plane = TangentPlane(CENTRE.ra.deg, CENTRE.dec.deg)
+    rng = np.random.default_rng(3)
+    out = []
+    for i, h in enumerate(hours_list):
+        geocentric = CENTRE.directional_offset_by(pa * u.deg, rate * h * u.arcsec)
+        east, north = parallax_shift(plane, _orbit(h)) / distance_au + rng.normal(0, sigma, 2)
+        seen = geocentric.spherical_offsets_by(east * u.arcsec, north * u.arcsec)
+        out.append(
+            EpochDetection(
+                archive_id=f"level2_par_e{i}", plane_selector="IMAGE", x_pixel=float(i),
+                y_pixel=0.0, pixel_covariance=(0.01, 0.0, 0.01),
+                observation_time=T0 + h * u.hour, ra_deg=float(seen.ra.deg),
+                dec_deg=float(seen.dec.deg), sigma_ra_arcsec=sigma, sigma_dec_arcsec=sigma,
+                ra_dec_corr=0.0, flux_ujy=100.0, flux_uncertainty_ujy=5.0,
+                observer_km=_orbit(h),
+            )
+        )  # fmt: skip
+    return out
+
+
+HOURS_TWO_VISITS = [0.0, 0.07, 48.0, 48.07]  # two exposures 4 minutes apart, twice
+
+
+def test_parallax_from_the_orbit_links_all_epochs_and_recovers_the_distance():
+    from spherex_reduction.association import TangentPlane, fit_track
+
+    detections = _seen_from_orbit(HOURS_TWO_VISITS)
+    (track, *_) = associate(detections).tracks
+    assert len(track.members) == 4
+    assert track.dof == 4 and track.chi2 / track.dof < 3
+    plane = TangentPlane(detections[0].ra_deg, detections[0].dec_deg)
+    fit = fit_track(plane, detections, detections[0])
+    assert 1 / fit.inverse_distance_au == pytest.approx(2.5, rel=0.1)
+    assert float(np.hypot(*fit.v)) == pytest.approx(23.0, rel=0.001)
+
+
+def test_without_observer_positions_the_same_mover_does_not_fit_a_line():
+    from dataclasses import replace
+
+    from spherex_reduction.association import TangentPlane, fit_track
+
+    detections = [replace(d, observer_km=None) for d in _seen_from_orbit(HOURS_TWO_VISITS)]
+    plane = TangentPlane(detections[0].ra_deg, detections[0].dec_deg)
+    fit = fit_track(plane, detections, detections[0])
+    assert fit.inverse_distance_au is None
+    chi2 = sum(
+        float(fit.residual(d) @ np.linalg.solve(d.sky_covariance_arcsec2, fit.residual(d)))
+        for d in detections
+    )
+    assert chi2 / 4 > 20  # parallax of ~1 arcsec against 0.05 arcsec errors
+
+
+def test_a_distant_object_gets_no_parallax():
+    from spherex_reduction.association import TangentPlane, fit_track
+
+    far = _seen_from_orbit(HOURS_TWO_VISITS, distance_au=1e9, rate=5.0)
+    plane = TangentPlane(far[0].ra_deg, far[0].dec_deg)
+    fit = fit_track(plane, far, far[0])
+    assert abs(fit.inverse_distance_au) < 3 * np.sqrt(fit.cov[4, 4])
