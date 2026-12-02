@@ -259,3 +259,6 @@ coverage/
 .DS_Store
 .idea/
 .vscode/
+
+# the template is meant to be committed
+!.env.example

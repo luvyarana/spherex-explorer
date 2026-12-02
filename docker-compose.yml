@@ -1,0 +1,49 @@
+# SPHEREx Explorer: PostgreSQL, the API with the web app, and the ingest worker.
+# Copy .env.example to .env, set the secrets, then: docker compose up -d --build
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: spherex
+      POSTGRES_DB: spherex
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docs/database:/schema:ro
+      - ./infra/db-init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spherex -d spherex"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    build: .
+    environment:
+      SPHEREX_DATABASE_URL: postgresql://spherex:${POSTGRES_PASSWORD}@db:5432/spherex
+      SPHEREX_INGEST_TOKENS: ${SPHEREX_INGEST_TOKENS:-}
+      SPHEREX_REVIEWERS: ${SPHEREX_REVIEWERS:-}
+    ports:
+      - "${SPHEREX_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["python", "-m", "spherex_reduction.ingest_worker", "/data/fits"]
+    environment:
+      SPHEREX_DATABASE_URL: postgresql://spherex:${POSTGRES_PASSWORD}@db:5432/spherex
+    volumes:
+      - fits:/data/fits
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  fits:
