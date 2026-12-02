@@ -108,10 +108,17 @@ export default function App() {
   const [nextPage, setNextPage] = useState(null)
   const [loading, setLoading] = useState(false)
   const pending = useRef(null)
-  useEffect(() => () => pending.current?.abort(), [])
+  useEffect(
+    () => () => {
+      pending.current?.abort()
+      pending.current = null
+    },
+    [],
+  )
 
   function resetSearch() {
     pending.current?.abort()
+    pending.current = null
     setLoading(false)
     setFormError('')
     setObservations([])
@@ -175,9 +182,8 @@ export default function App() {
     setLoading(true)
     const more = query.has('offset')
     setStatus(more ? 'Loading more observations…' : 'Searching…')
-    const request = new AbortController()
-    const timeout = setTimeout(() => request.abort(), 15000)
-    const signal = AbortSignal.any([controller.signal, request.signal])
+    const { signal } = controller
+    const timeout = setTimeout(() => controller.abort(), 15000)
     try {
       const response = await fetch(`/v1/observations?${query}`, {
         signal,
@@ -205,8 +211,8 @@ export default function App() {
       ) {
         throw new Error('Invalid observation response')
       }
-      if (controller.signal.aborted) return
-      signal.throwIfAborted()
+      if (pending.current !== controller) return
+      if (signal.aborted) throw new Error('Search timed out')
       const byId = new Map(previousRows.map((row) => [row.observation_id, row]))
       for (const row of rows) byId.set(row.observation_id, row)
       const combined = [...byId.values()]
@@ -230,7 +236,7 @@ export default function App() {
           : 'No observations found.',
       )
     } catch {
-      if (!controller.signal.aborted) {
+      if (pending.current === controller) {
         setStatus(
           more
             ? 'Could not load the next page. Select Load more observations to retry.'
@@ -241,7 +247,10 @@ export default function App() {
       }
     } finally {
       clearTimeout(timeout)
-      if (!controller.signal.aborted) setLoading(false)
+      if (pending.current === controller) {
+        pending.current = null
+        setLoading(false)
+      }
     }
   }
 
