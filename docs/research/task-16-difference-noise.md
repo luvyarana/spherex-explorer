@@ -48,9 +48,9 @@ k = 1.1, c = 0.05, known noise):
 | Check | Result |
 | --- | --- |
 | Blank pixels | 79,840 |
-| Median Z / robust scatter | −0.007 / 0.986: **open** |
+| Median Z / robust scatter | −0.011 / 0.986: **open** |
 | New source | Z > 20 |
-| Aperture-sum scatter | 1.27 (pixels 0.99): the kernel's correlated noise |
+| Aperture-sum scatter | 1.36 over 200 apertures (pixels 0.99): the kernel's correlated noise |
 | Matched variances understated ×0.4 | refused, `scatter_out_of_range` |
 | A 0.3σ background left in D | refused, `offset_too_large` |
 | Only a 20 × 20 px corner valid | refused, `too_little_blank_sky` |
