@@ -26,6 +26,7 @@ changes the track: `track_keys` are its member keys, in time order.
 | Reason | Meaning |
 | --- | --- |
 | `off_image` | The prediction falls outside the image |
+| `outside_gate` | A supplied detection from that epoch lies within χ² 100 of the prediction but outside the association gate. It is listed as `nearest` so the reviewer sees it (format 1.1) |
 | `masked` | It falls on pixels the quality policy rejects |
 | `not_detected` | Clean pixels, but nothing was found: the most informative case |
 | none | No FLAGS plane, so masked and undetected cannot be told apart |
@@ -61,11 +62,29 @@ Every flag prompts a review; none rejects a track (agreed with Sainy).
   FLAGS plane with its documented bit names, and a NONFUNC pixel is
   reported and rejected.
 
-## Limits
+## Worked example: 171 Ophelia
 
-- There is no real moving object in our two-exposure pair (2 minutes apart),
-  so the packet has not yet been built for a real track. Sainy's Ophelia
-  DR1 frames are the natural first case.
+`scripts/build_ophelia_packet.py` builds the packet from the five full DR1
+D2 exposures (July 30 `0538_1`, `0538_2`, `0538_4`; August 3 `0552_1`,
+`0552_3`). Each is fitted with its ePSF at a seed interpolated between the
+two IRSA MOST predictions, so the example is prediction-seeded, not a
+blind search. The output is `docs/research/data/task-a14-ophelia-packet.json`.
+
+| Quantity | Value |
+| --- | --- |
+| ePSF fits | four clean (6.0–6.7 mJy); `0538_4` flag 1 (masked at Ophelia), left out |
+| Track | all four clean detections, 23.283″/h at position angle 75.4° |
+| Fit | χ² 4.3 for 4 dof, with spacecraft parallax (Task 21) |
+| Distance from the parallax | 2.85 ± 0.68 AU |
+| Review flags | none |
+| Residuals | under 0.2″ per member |
+
+The fluxes rely on the ePSF normalization fix (PR #25, merged 2 Dec); rerun
+on `main` after the merge, the script reproduces the committed JSON exactly.
+Before the parallax term and the 0.17″ astrometric floor, the
+same detections split into separate two- and three-detection tracks.
+
+## Limits
 - Blend information must be passed in from Task 19's group sizes. It is not
   yet stored per detection in the database.
 - The packet shows evidence; image cutouts for display are the API and

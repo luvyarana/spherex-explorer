@@ -144,30 +144,41 @@ def measure_sources(
     if epsf is not None:
         from .epsf import local_epsf
 
-        model = local_epsf(epsf, float(np.mean(x0)), float(np.mean(y0))).model.copy()
-        model_name = "epsf"
+        # each source is fitted with the ePSF of its own zone, so sources are fitted
+        # in one batch per zone. shortcut: a blend split by a zone boundary is fitted
+        # as two groups; zones span hundreds of pixels, so revisit if that shows up.
+        zones = [local_epsf(epsf, x, y) for x, y in zip(x0, y0, strict=True)]
+        batches: dict[tuple[int, int], list[int]] = {}
+        for i, zone in enumerate(zones):
+            batches.setdefault((zone.bin_x, zone.bin_y), []).append(i)
+        plan = [(idx, zones[idx[0]].model.copy(), "epsf") for idx in batches.values()]
     else:
-        model = CircularGaussianPRF(fwhm=fwhm_pix)
-        model_name = "gaussian"
+        plan = [(list(range(len(x0))), CircularGaussianPRF(fwhm=fwhm_pix), "gaussian")]
 
-    with use_future_column_names():
-        photometry = PSFPhotometry(
-            model,
-            (fit_size, fit_size),
-            grouper=SourceGrouper(blend_separation_pix),
-            aperture_radius=fwhm_pix * 1.5,
-            local_bkg_estimator=LocalBackground(*annulus, bkg_estimator=MedianBackground()),
-        )
-        table = photometry(
-            np.where(mask, 0.0, science),
-            mask=mask,
-            error=error,
-            init_params=QTable({"x": x0, "y": y0}),
-        )
+    fitted = [None] * len(x0)  # (table row, model, model name, group-id offset)
+    group_offset = 0
+    for idx, model, model_name in plan:
+        with use_future_column_names():
+            photometry = PSFPhotometry(
+                model,
+                (fit_size, fit_size),
+                grouper=SourceGrouper(blend_separation_pix),
+                aperture_radius=fwhm_pix * 1.5,
+                local_bkg_estimator=LocalBackground(*annulus, bkg_estimator=MedianBackground()),
+            )
+            table = photometry(
+                np.where(mask, 0.0, science),
+                mask=mask,
+                error=error,
+                init_params=QTable({"x": x0[idx], "y": y0[idx]}),
+            )
+        for row in table:  # ids follow init_params order, from 1
+            fitted[idx[int(row["id"]) - 1]] = (row, model, model_name, group_offset)
+        group_offset += int(np.max(table["group_id"]))
 
     wcs = celestial_wcs(observation.science_header)
     results = []
-    for row in table:
+    for row, model, model_name, group_offset in fitted:
         x, y = float(row["x_fit"]), float(row["y_fit"])
         # PSF flux is the sum over pixels of surface brightness: times the
         # local pixel solid angle gives a flux density
@@ -185,7 +196,7 @@ def measure_sources(
                 flux_ujy=float(row["flux_fit"]) * scale,
                 flux_uncertainty_ujy=None if flux_err is None else flux_err * scale,
                 local_background=float(row["local_bkg"]),
-                group_id=int(row["group_id"]),
+                group_id=group_offset + int(row["group_id"]),
                 group_size=int(row["group_size"]),
                 fit_flags=int(row["flags"]),
                 model=model_name,
