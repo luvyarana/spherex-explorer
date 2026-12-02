@@ -44,6 +44,23 @@ through `SPHEREX_OPHELIA_DR1_DIR`, and the August 3 frame configured through
 `SPHEREX_OPHELIA_DR1_FITS`. **455 passed, 19 skipped, one warning.**
 The optional l2b-v20 FITS and database fixtures were not configured.
 
+## Real-pair suitability
+
+Ran `assess_pair(summarize_exposure(a), summarize_exposure(b))` on the
+full shared sky of two cached DR1 pairs from the pinned input set.
+
+| Pair | Separation | Points sampled | Usable in both | A1 difference |
+| --- | ---: | ---: | ---: | --- |
+| Ophelia `0538_4D2` / `0552_1D2` | 81.33 h | 3,840 | 93.65% | Refused |
+| `0346_1D2` / `0065_1D2` | 123.92 h | 1,297 | 91.83% | Refused |
+
+Both pairs returned `passband_mismatch`, with zero sampled passband
+compatibility and direct tracking available as a fallback. Alignment,
+PSF matching and significance qualification were skipped for these
+pairs because the A1 prerequisite failed. The December M101 pairs in the
+[Task 16 findings](task-16-difference-noise.md) require separate FITS
+inputs and were not rerun here.
+
 ## Release evidence still needed
 
 The fixture and injection results apply to their recorded conditions.
