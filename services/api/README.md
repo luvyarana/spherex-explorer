@@ -49,3 +49,10 @@ an optional `observation_id` and pagination (`limit`, `offset`). The cone
 parameters must be supplied together. The injected `source_search` service
 must apply visibility rules and a stable ordering before pagination. The
 HTTP route returns public source UUIDs and sky coordinates.
+
+`PostgresSourceSearch(db, scope)` applies the cone and observation filters
+to the public source UUIDs provided by the visibility policy. For a filtered
+query, the policy must also authorize disclosure of the source's link to
+the requested observation. The adapter orders by public UUID and reads
+one extra row to decide whether to return a next offset. The production
+visibility policy still needs to be supplied at application startup.
