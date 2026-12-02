@@ -1,0 +1,6 @@
+seed,snr,baseline_hours,field_area_deg2,stationary_sources_per_epoch,trials,fields_with_false_tracks,false_field_percent,total_false_tracks,mean_false_tracks_per_field,unique_stationary_sources_in_tracks,source_member_percent
+15018,10,2.0,11.403,4,20,2,10.0,4,0.2,2,2.5
+15018,10,2.0,11.403,20,20,0,0.0,0,0.0,0,0.0
+15018,10,2.0,11.403,100,20,11,55.0,19,0.95,18,0.9
+15018,10,2.0,11.403,500,20,19,95.0,76,3.8,72,0.72
+15018,10,2.0,11.403,2000,20,20,100.0,360,18.0,312,0.78

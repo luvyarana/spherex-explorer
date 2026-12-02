@@ -27,6 +27,7 @@ packages = ["workers/reduction/spherex_reduction"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+pythonpath = [".", "workers/reduction"]
 
 [tool.ruff]
 line-length = 100
