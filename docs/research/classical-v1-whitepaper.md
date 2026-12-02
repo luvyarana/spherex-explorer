@@ -32,8 +32,14 @@ SNR 6, recovery was 760/800 for isolated sources and 510/800 with a close
 companion. A merged group can report the companion's peak, or report the
 target without resolving both sources.
 
-Association links epoch detections and estimates short-arc apparent motion.
-The [A15 validation](task-a15-motion-sensitivity.md) measures recovery and
+[Task 21 association](task-21-association.md) links epoch detections and
+fits apparent motion in a tangent plane. Where spacecraft positions are
+available, the model includes observer parallax. The current association
+code flags a track as high confidence when a member pair clears the rate
+floor after subtracting four times its largest principal-axis rate
+uncertainty. Weaker tracks remain available for review.
+The [A15 validation](task-a15-motion-sensitivity.md) documents the benchmark
+configuration used for its published counts. It measures recovery and
 rate errors across synthetic conditions and includes a prediction-seeded DR1
 example. Two detections constrain a rate but give no fit degrees of freedom.
 Such tracks are provisional. Stationary fluctuations, blends, competing
@@ -46,8 +52,10 @@ Apparent motion alone does not identify a solar-system object.
 Subtraction requires compatible inputs, successful alignment, and suitable
 PSF and background matching. Significance also depends on calibrated
 residual uncertainty. The [Task 16 findings](task-16-difference-noise.md)
-record the blank-sky checks and where they fail. The gates determine whether
-the corresponding products can be used.
+require at least 1,000 blank pixels, an absolute median standardized
+residual of at most 0.10, and robust scatter from 0.8 to 1.25. These are
+provisional limits. The report also records aperture noise correlations
+introduced by matching, which matter when combining neighbouring pixels.
 
 ## Reproducing the evidence
 
