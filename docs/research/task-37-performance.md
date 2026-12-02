@@ -26,7 +26,7 @@ This benchmark exercises the verified Task 30 (`12d3637`) API adapters, Task 31 
 
 ```sh
 SPHEREX_TEST_DATABASE_URL="postgresql://spherex@localhost:55432/spherex_test" \
-PYTHONPATH=workers/reduction:. python -m scripts.benchmark_classical_v1 \
+uv run python -m scripts.benchmark_classical_v1 \
   --api-requests 50 --worker-jobs 12 \
   --fits data/raw/ophelia/level2_2025W31_1A_0538_4D2_spx_l2b-v27-2026-222.fits \
   --output docs/research/data/task-37-benchmark-results.json

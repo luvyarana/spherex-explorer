@@ -372,126 +372,127 @@ async def _benchmark_api_and_workers(dsn: str, api_requests: int, worker_jobs: i
     )
     await db.close()
 
-    pool = _PoolAdapter(dsn)
-
-    async def allow_ingest(_req, auth):
-        if auth != f"Bearer {token}":
-            raise HTTPException(401, detail={"code": "AUTHENTICATION_REQUIRED"})
-
-        async def _grant(_db, _job_id):
-            return None
-
-        return _grant
-
-    async def allow_true(*_args):
-        return True
-
-    async def obs_scope(_auth):
-        return {obs_uuid: ["direct_detection"]}
-
-    async def src_scope(_obs_id, _auth):
-        return [src_uuid]
-
-    async def cand_scope(_auth):
-        return [track_uuid]
-
-    app = create_app(
-        probes={
-            "postgresql": lambda: pool.fetchval("SELECT true"),
-            "worker": lambda: asyncio.sleep(0, result=True),
-        },
-        submissions=PostgresIngestSubmission(pool.acquire, allow_ingest),
-        job_status=PostgresJobStatus(pool, allow_true),
-        observation_search=PostgresObservationSearch(pool, obs_scope),
-        source_search=PostgresSourceSearch(pool, src_scope),
-        provenance=PostgresProvenance(pool, allow_true),
-        candidates=PostgresCandidateRead(pool, cand_scope, allow_true),
-        source_science=PostgresSourceScience(pool, allow_true),
-    )
-
-    api_results: dict[str, dict] = {}
-    created_jobs: list[UUID] = []
-    client = TestClient(app)
-
-    tracemalloc.start()
-    tracemalloc.reset_peak()
-
-    def bench_get(name: str, path: str, params: dict | None = None):
-        latencies: list[float] = []
-        resp_sizes: list[int] = []
-        failed = 0
-        t0 = time.perf_counter()
-        for _ in range(api_requests):
-            s = time.perf_counter()
-            resp = client.get(path, params=params)
-            dt = (time.perf_counter() - s) * 1000.0
-            if resp.status_code == 200:
-                latencies.append(dt)
-                resp_sizes.append(len(resp.content))
-            else:
-                failed += 1
-        api_results[name] = summarize_api_endpoint(
-            latencies, failed, time.perf_counter() - t0, [0] * len(latencies), resp_sizes
-        )
-
-    bench_get("GET /v1/health", "/v1/health")
-    bench_get("GET /v1/observations", "/v1/observations", {"band": "D2"})
-    bench_get("GET /v1/sources", "/v1/sources")
-    bench_get("GET /v1/jobs/{job_id}", f"/v1/jobs/{comp_job_uuid}")
-    bench_get("GET /v1/candidates", "/v1/candidates")
-    bench_get("GET /v1/tracks/{track_id}", f"/v1/tracks/{track_uuid}")
-    bench_get("GET /v1/sources/{id}/spectrum", f"/v1/sources/{src_uuid}/spectrum")
-    bench_get("GET /v1/sources/{id}/lightcurve", f"/v1/sources/{src_uuid}/lightcurve")
-    bench_get("GET /v1/provenance/{run_id}", f"/v1/provenance/{comp_job_uuid}")
-
-    latencies_post: list[float] = []
-    req_sizes_post: list[int] = []
-    resp_sizes_post: list[int] = []
-    failed_post = 0
-    post_body = json.dumps({"archive_url": url}).encode()
-    t0_post = time.perf_counter()
-    for _ in range(api_requests):
-        s = time.perf_counter()
-        resp = client.post(
-            "/v1/observations/ingest",
-            json={"archive_url": url},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        dt = (time.perf_counter() - s) * 1000.0
-        if resp.status_code == 202:
-            latencies_post.append(dt)
-            req_sizes_post.append(len(post_body))
-            resp_sizes_post.append(len(resp.content))
-            created_jobs.append(UUID(resp.json()["job_id"]))
-        else:
-            failed_post += 1
-    api_results["POST /v1/observations/ingest"] = summarize_api_endpoint(
-        latencies_post,
-        failed_post,
-        time.perf_counter() - t0_post,
-        req_sizes_post,
-        resp_sizes_post,
-    )
-    _, api_heap_peak_bytes = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
-
-    if created_jobs:
-        cleanup_api = await asyncpg.connect(dsn)
-        await cleanup_api.execute(
-            "DELETE FROM comparison_job WHERE public_id = ANY($1::uuid[])", created_jobs
-        )
-        await cleanup_api.close()
-        created_jobs.clear()
-
     payload = _synthetic_fits_payload()
     payload_sha = hashlib.sha256(payload).hexdigest()
     worker_job_ids: list[int] = []
     worker_archive_ids: list[str] = []
     worker_results: dict[str, dict] = {}
 
-    tracemalloc.start()
-    tracemalloc.reset_peak()
+    api_heap_peak_bytes = worker_heap_peak_bytes = 0
+    created_jobs: list[UUID] = []
     try:
+        pool = _PoolAdapter(dsn)
+
+        async def allow_ingest(_req, auth):
+            if auth != f"Bearer {token}":
+                raise HTTPException(401, detail={"code": "AUTHENTICATION_REQUIRED"})
+
+            async def _grant(_db, _job_id):
+                return None
+
+            return _grant
+
+        async def allow_true(*_args):
+            return True
+
+        async def obs_scope(_auth):
+            return {obs_uuid: ["direct_detection"]}
+
+        async def src_scope(_obs_id, _auth):
+            return [src_uuid]
+
+        async def cand_scope(_auth):
+            return [track_uuid]
+
+        app = create_app(
+            probes={
+                "postgresql": lambda: pool.fetchval("SELECT true"),
+                "worker": lambda: asyncio.sleep(0, result=True),
+            },
+            submissions=PostgresIngestSubmission(pool.acquire, allow_ingest),
+            job_status=PostgresJobStatus(pool, allow_true),
+            observation_search=PostgresObservationSearch(pool, obs_scope),
+            source_search=PostgresSourceSearch(pool, src_scope),
+            provenance=PostgresProvenance(pool, allow_true),
+            candidates=PostgresCandidateRead(pool, cand_scope, allow_true),
+            source_science=PostgresSourceScience(pool, allow_true),
+        )
+
+        api_results: dict[str, dict] = {}
+        client = TestClient(app)
+
+        tracemalloc.start()
+        tracemalloc.reset_peak()
+
+        def bench_get(name: str, path: str, params: dict | None = None):
+            latencies: list[float] = []
+            resp_sizes: list[int] = []
+            failed = 0
+            t0 = time.perf_counter()
+            for _ in range(api_requests):
+                s = time.perf_counter()
+                resp = client.get(path, params=params)
+                dt = (time.perf_counter() - s) * 1000.0
+                if resp.status_code == 200:
+                    latencies.append(dt)
+                    resp_sizes.append(len(resp.content))
+                else:
+                    failed += 1
+            api_results[name] = summarize_api_endpoint(
+                latencies, failed, time.perf_counter() - t0, [0] * len(latencies), resp_sizes
+            )
+
+        bench_get("GET /v1/health", "/v1/health")
+        bench_get("GET /v1/observations", "/v1/observations", {"band": "D2"})
+        bench_get("GET /v1/sources", "/v1/sources")
+        bench_get("GET /v1/jobs/{job_id}", f"/v1/jobs/{comp_job_uuid}")
+        bench_get("GET /v1/candidates", "/v1/candidates")
+        bench_get("GET /v1/tracks/{track_id}", f"/v1/tracks/{track_uuid}")
+        bench_get("GET /v1/sources/{id}/spectrum", f"/v1/sources/{src_uuid}/spectrum")
+        bench_get("GET /v1/sources/{id}/lightcurve", f"/v1/sources/{src_uuid}/lightcurve")
+        bench_get("GET /v1/provenance/{run_id}", f"/v1/provenance/{comp_job_uuid}")
+
+        latencies_post: list[float] = []
+        req_sizes_post: list[int] = []
+        resp_sizes_post: list[int] = []
+        failed_post = 0
+        post_body = json.dumps({"archive_url": url}).encode()
+        t0_post = time.perf_counter()
+        for _ in range(api_requests):
+            s = time.perf_counter()
+            resp = client.post(
+                "/v1/observations/ingest",
+                json={"archive_url": url},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            dt = (time.perf_counter() - s) * 1000.0
+            if resp.status_code == 202:
+                latencies_post.append(dt)
+                req_sizes_post.append(len(post_body))
+                resp_sizes_post.append(len(resp.content))
+                created_jobs.append(UUID(resp.json()["job_id"]))
+            else:
+                failed_post += 1
+        api_results["POST /v1/observations/ingest"] = summarize_api_endpoint(
+            latencies_post,
+            failed_post,
+            time.perf_counter() - t0_post,
+            req_sizes_post,
+            resp_sizes_post,
+        )
+        _, api_heap_peak_bytes = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+
+        if created_jobs:
+            cleanup_api = await asyncpg.connect(dsn)
+            await cleanup_api.execute(
+                "DELETE FROM comparison_job WHERE public_id = ANY($1::uuid[])", created_jobs
+            )
+            await cleanup_api.close()
+            created_jobs.clear()
+
+        tracemalloc.start()
+        tracemalloc.reset_peak()
         for n_workers in (1, 3):
             urls = []
             for idx in range(worker_jobs):
@@ -517,8 +518,10 @@ async def _benchmark_api_and_workers(dsn: str, api_requests: int, worker_jobs: i
         worker_job_ids.extend(jids_rep)
         worker_results["repeated_idempotent_workers_3"] = res_rep
     finally:
-        _, worker_heap_peak_bytes = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
+        # every seeded or created row goes, whichever stage failed
+        if tracemalloc.is_tracing():
+            _, worker_heap_peak_bytes = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
         clean = await asyncpg.connect(dsn)
         if worker_job_ids:
             await clean.execute(
@@ -527,6 +530,10 @@ async def _benchmark_api_and_workers(dsn: str, api_requests: int, worker_jobs: i
         if worker_archive_ids:
             await clean.execute(
                 "DELETE FROM observation WHERE archive_id = ANY($1::text[])", worker_archive_ids
+            )
+        if created_jobs:
+            await clean.execute(
+                "DELETE FROM comparison_job WHERE public_id = ANY($1::uuid[])", created_jobs
             )
         await clean.execute("DELETE FROM source_measurement WHERE source_id = $1", src_id)
         await clean.execute("DELETE FROM source WHERE source_id = $1", src_id)
