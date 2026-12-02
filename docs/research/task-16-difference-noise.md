@@ -5,7 +5,7 @@ on blank sky before any significance is released.
 
 **Owner:** Luvya (taken over from Sainy on 2 Dec, with Task 14).
 **Code:** `workers/reduction/spherex_reduction/difference_noise.py`.
-**Tests:** `tests/test_difference_noise.py` (7, on the Task 15 constructed pair).
+**Tests:** `tests/test_difference_noise.py` (8, on the Task 15 constructed pair).
 
 ## Method
 
@@ -15,8 +15,9 @@ on blank sky before any significance is released.
    uncertainty. Only light above the sky carries k's error: c is fitted
    after k as the median of B′ − kA′, so the sky level cancels. Counting the
    sky would, on a DR1 frame with sky 0.40 MJy/sr and σ_k = 3%, overstate
-   the noise enough to shrink blank-sky Z to 0.93. The error of the background offset c (a median over about
-   10⁵ pixels) is negligible and left out.
+   the noise enough to shrink blank-sky Z to 0.93. The error of the
+   background offset c (a median over about 10⁵ pixels) is negligible and
+   left out.
 2. **Blank sky.** Valid pixels that are not within 3 px of a pixel above
    3σ in either matched input.
 3. **Gate.** On blank sky, Z = D / √var(D) must have |median Z| ≤ 0.10 (the
