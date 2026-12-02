@@ -12,6 +12,8 @@ from services.api.contracts import (
     AcceptedJob,
     CandidatePage,
     CandidateQuery,
+    CandidateReviewRequest,
+    CandidateReviewResult,
     ComparisonRequest,
     IngestRequest,
     JobStatus,
@@ -96,6 +98,14 @@ class SourceScienceService(Protocol):
     ) -> SourceLightCurve | None: ...
 
 
+class CandidateReviewService(Protocol):
+    """Verify reviewer identity and track access before committing a review."""
+
+    async def submit_review(
+        self, track_id: UUID, payload: CandidateReviewRequest, authorization: str | None
+    ) -> CandidateReviewResult | None: ...
+
+
 def create_app(
     probes: Mapping[str, Probe] | None = None,
     *,
@@ -106,6 +116,7 @@ def create_app(
     provenance: ProvenanceService | None = None,
     candidates: CandidateReadService | None = None,
     source_science: SourceScienceService | None = None,
+    review_service: CandidateReviewService | None = None,
 ) -> FastAPI:
     """Build an API; probes verify connectivity and a recent worker heartbeat."""
     checks = dict(probes or {})
@@ -247,6 +258,31 @@ def create_app(
             raise HTTPException(404, detail={"code": "SOURCE_NOT_FOUND"})
         if result.source_id != source_id:
             raise HTTPException(500, detail={"code": "SOURCE_ID_MISMATCH"})
+        return result
+
+    @app.post(
+        "/v1/candidates/{track_id}/reviews",
+        response_model=CandidateReviewResult,
+        status_code=201,
+        responses={
+            401: {"description": "Authentication required"},
+            403: {"description": "Reviewer access denied"},
+            404: {"description": "Candidate not found"},
+            503: {"description": "Review service unavailable"},
+        },
+    )
+    async def submit_candidate_review(
+        track_id: UUID,
+        payload: CandidateReviewRequest,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> CandidateReviewResult:
+        if review_service is None:
+            raise HTTPException(503, detail={"code": "REVIEW_SERVICE_UNAVAILABLE"})
+        result = await review_service.submit_review(track_id, payload, authorization)
+        if result is None:
+            raise HTTPException(404, detail={"code": "TRACK_NOT_FOUND"})
+        if result.track_id != track_id:
+            raise HTTPException(500, detail={"code": "TRACK_ID_MISMATCH"})
         return result
 
     @app.get("/health", tags=["Health"], deprecated=True)

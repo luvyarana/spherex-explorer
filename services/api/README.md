@@ -108,3 +108,9 @@ Source spectrum and light curve routes read through the injected
 in µm, timestamps with timezones and measurement status. Light curve
 points also carry passband keys and upper-limit metadata. The service
 must enforce visibility and use validated passband keys.
+
+`POST /v1/candidates/{track_id}/reviews` accepts a decision and a nonblank
+rationale. The injected `review_service` derives the reviewer identity
+from verified credentials, checks access to the track and commits the
+review before returning its public ID and timestamp. The route responds
+with HTTP 201 after that service succeeds.

@@ -231,3 +231,20 @@ class SourceSpectrum(Contract):
 class SourceLightCurve(Contract):
     source_id: UUID
     points: list[LightCurveSample]
+
+
+class CandidateReviewRequest(Contract):
+    decision: Literal["confirm", "reject", "inconclusive"]
+    rationale: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("rationale", mode="before")
+    @classmethod
+    def strip_rationale(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class CandidateReviewResult(CandidateReviewRequest):
+    review_id: UUID
+    track_id: UUID
+    reviewer: str = Field(min_length=1)
+    reviewed_at: AwareDatetime
