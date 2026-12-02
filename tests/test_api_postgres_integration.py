@@ -352,3 +352,160 @@ def test_api_adapters_end_to_end_against_postgres():
         assert r_rev.json()["reviewer"] == "sainy"
     finally:
         asyncio.run(cleanup(src_id, extra_jobs))
+
+
+def test_http_to_worker_ingest_workflow(monkeypatch, tmp_path):
+    """Verify 30.3 HTTP-to-worker ingest lifecycle against PostgreSQL 17."""
+    dsn = _require_db_url()
+    from io import BytesIO
+
+    import asyncpg
+    import numpy as np
+    from astropy.io import fits
+    from astropy.wcs import WCS
+
+    from spherex_reduction import archive, ingest_worker
+
+    tag = uuid4().hex
+    archive_id = f"level2_{tag}"
+    url = f"https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/{archive_id}.fits"
+    token = f"tok-{tag}"
+
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    wcs.wcs.crval = [210.8, 54.3]
+    wcs.wcs.crpix = [3.0, 2.0]
+    wcs.wcs.cdelt = [-0.002, 0.002]
+    header = wcs.to_header()
+    header["DATE-AVG"] = "2025-05-10T17:05:35.300"
+    header["TIMESYS"] = "UTC"
+    header["DETECTOR"] = 2
+    buf = BytesIO()
+    fits.HDUList(
+        [
+            fits.PrimaryHDU(),
+            fits.ImageHDU(np.ones((3, 5), dtype=np.float32), header=header, name="IMAGE"),
+        ]
+    ).writeto(buf)
+    payload = buf.getvalue()
+    expected_sha = hashlib.sha256(payload).hexdigest()
+
+    def cached_download(u, destination, *, max_bytes, attempts=1):
+        destination.write_bytes(payload)
+        return archive.IngestManifest(
+            archive_id=archive_id,
+            data_release="dr1",
+            local_path=destination,
+            source_url=u,
+            retrieved_at="2025-05-10T17:06:00+00:00",
+            size_bytes=len(payload),
+            sha256=expected_sha,
+        )
+
+    monkeypatch.setattr(ingest_worker, "download_product", cached_download)
+
+    async def ensure_d2():
+        db = await asyncpg.connect(dsn)
+        try:
+            if not await db.fetchval("SELECT band_id FROM spectral_band WHERE band_name = 'D2'"):
+                await db.execute(
+                    "INSERT INTO spectral_band (band_name, wavelength_min_um, wavelength_max_um) "
+                    "VALUES ('D2', 1.0, 2.0)"
+                )
+        finally:
+            await db.close()
+
+    asyncio.run(ensure_d2())
+    pool = _PoolAdapter(dsn)
+
+    async def allow_ingest(_req, auth):
+        if auth != f"Bearer {token}":
+            raise fastapi.HTTPException(401, detail={"code": "AUTHENTICATION_REQUIRED"})
+
+        async def _grant(_db, _job_id):
+            return None
+
+        return _grant
+
+    async def allow_job(_job_id, _auth):
+        return None
+
+    async def obs_scope(_auth):
+        rows = await pool.fetch(
+            "SELECT public_id FROM observation WHERE archive_id = $1", archive_id
+        )
+        return {row["public_id"]: ["direct_detection"] for row in rows}
+
+    async def allow_prov(_run_id, _auth):
+        return None
+
+    app = create_app(
+        submissions=PostgresIngestSubmission(pool.acquire, allow_ingest),
+        job_status=PostgresJobStatus(pool, allow_job),
+        observation_search=PostgresObservationSearch(pool, obs_scope),
+        provenance=PostgresProvenance(pool, allow_prov),
+    )
+    client = TestClient(app)
+    created_jobs: list[UUID] = []
+
+    try:
+        # First ingest
+        r1 = client.post(
+            "/v1/observations/ingest",
+            json={"archive_url": url},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert r1.status_code == 202
+        j1 = UUID(r1.json()["job_id"])
+        created_jobs.append(j1)
+        assert client.get(r1.json()["status_url"]).json()["state"] == "queued"
+
+        async def run_worker_once():
+            db = await asyncpg.connect(dsn)
+            try:
+                return await ingest_worker.run_once(db, tmp_path / "store", max_bytes=1_000_000)
+            finally:
+                await db.close()
+
+        assert asyncio.run(run_worker_once()) is True
+        st1 = client.get(f"/v1/jobs/{j1}").json()
+        assert st1["state"] == "succeeded"
+        assert len(st1["output_observation_ids"]) == 1
+        obs_uuid = st1["output_observation_ids"][0]
+
+        obs_page = client.get("/v1/observations", params={"band": "D2"}).json()
+        matched = [o for o in obs_page["observations"] if o["observation_id"] == obs_uuid]
+        assert len(matched) == 1
+        assert matched[0]["archive_id"] == archive_id
+
+        prov = client.get(f"/v1/provenance/{j1}").json()
+        assert prov["inputs"][0]["sha256"] == expected_sha
+
+        # Repeat ingest -> idempotent observation UUID
+        r2 = client.post(
+            "/v1/observations/ingest",
+            json={"archive_url": url},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert r2.status_code == 202
+        j2 = UUID(r2.json()["job_id"])
+        created_jobs.append(j2)
+        assert asyncio.run(run_worker_once()) is True
+        st2 = client.get(f"/v1/jobs/{j2}").json()
+        assert st2["state"] == "succeeded"
+        assert st2["output_observation_ids"] == [obs_uuid]
+    finally:
+
+        async def cleanup_wf():
+            db = await asyncpg.connect(dsn)
+            try:
+                if created_jobs:
+                    await db.execute(
+                        "DELETE FROM comparison_job WHERE public_id = ANY($1::uuid[])",
+                        created_jobs,
+                    )
+                await db.execute("DELETE FROM observation WHERE archive_id = $1", archive_id)
+            finally:
+                await db.close()
+
+        asyncio.run(cleanup_wf())
