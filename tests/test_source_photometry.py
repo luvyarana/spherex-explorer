@@ -185,7 +185,6 @@ def _two_zone_epsf(sigmas=(0.8, 1.8), centres=((40.0, 50.0), (260.0, 50.0)), ove
     return hdu
 
 
-@pytest.mark.xfail(strict=True, reason="unscaled ePSF fits do not converge until PR #25")
 def test_each_source_is_fitted_with_its_own_epsf_zone():
     from spherex_reduction.epsf import local_epsf
 

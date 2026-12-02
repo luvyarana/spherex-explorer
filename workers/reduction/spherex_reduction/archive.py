@@ -17,7 +17,7 @@ IRSA_HOST = "irsa.ipac.caltech.edu"
 
 
 def validate_archive_url(url: str) -> None:
-    """Require HTTPS to the IRSA archive, without URL credentials."""
+    """Require HTTPS to the IRSA archive, without credentials, query or fragment."""
     parsed = urlsplit(url)
     if (
         parsed.scheme != "https"
@@ -25,6 +25,8 @@ def validate_archive_url(url: str) -> None:
         or parsed.port not in (None, 443)
         or parsed.username is not None
         or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
     ):
         raise ValueError("Expected an HTTPS URL on the IRSA archive.")
 
@@ -51,15 +53,8 @@ class IngestManifest:
     sha256: str
 
 
-def download_product(
-    url: str,
-    destination: Path,
-    *,
-    max_bytes: int,
-    timeout: float = 30,
-    attempts: int = 3,
-) -> IngestManifest:
-    """Download a complete product, retrying transient failures within a fixed budget."""
+def archive_product_identity(url: str) -> tuple[str, str]:
+    """Validate a Level 2 product URL and return its release and archive ID."""
     validate_archive_url(url)
     path = urlsplit(url).path
     product = re.fullmatch(
@@ -69,7 +64,19 @@ def download_product(
     )
     if product is None:
         raise ValueError("Expected an IRSA SPHEREx Level 2 FITS product path.")
-    data_release, archive_id = product.groups()
+    return product[1], product[2]
+
+
+def download_product(
+    url: str,
+    destination: Path,
+    *,
+    max_bytes: int,
+    timeout: float = 30,
+    attempts: int = 3,
+) -> IngestManifest:
+    """Download a complete product, retrying transient failures within a fixed budget."""
+    data_release, archive_id = archive_product_identity(url)
     if max_bytes <= 0 or not math.isfinite(timeout) or timeout <= 0 or attempts < 1:
         raise ValueError("The size limit, timeout and attempt count must be positive.")
     for attempt in range(attempts):
