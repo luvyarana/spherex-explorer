@@ -34,3 +34,8 @@ uncertainty, a D2 passband panel and an upper limit. The downloaded light
 curve CSV preserved the fixture's signed flux, uncertainty, passband and
 upper-limit value. Persisted source measurements require the Task 30 data
 service.
+
+The candidate track viewer reads `/v1/tracks/{track_id}`. A browser fixture
+check showed provisional motion, signed rates, an alternate position and a
+missing detection. A subsequent 404 preserved the previous track. A live
+track data service is needed to verify the workflow with persisted candidates.

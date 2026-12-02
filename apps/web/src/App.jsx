@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import SourceExplorer from './SourceExplorer.jsx'
+import TrackView from './TrackView.jsx'
 
 function validPosition(ra, dec) {
   return (
@@ -25,7 +26,7 @@ function wrappedArc(ctx, x, y, radius) {
   }
 }
 
-function SkyMap({ observations, selected, onSelect, searchCentre }) {
+function SkyMap({ observations, selected, onSelect, searchCentre, track }) {
   const canvas = useRef(null)
   const points = observations.map((row) => ({
     id: row.observation_id,
@@ -59,13 +60,33 @@ function SkyMap({ observations, selected, onSelect, searchCentre }) {
       wrappedArc(ctx, activePoint.x, activePoint.y, 7)
       ctx.fill()
     }
+    function drawTrackPosition(position, color, filled) {
+      if (!validPosition(position?.ra_deg, position?.dec_deg)) return
+      const { x, y } = project(position.ra_deg, position.dec_deg)
+      wrappedArc(ctx, x, y, filled ? 5 : 8)
+      if (filled) {
+        ctx.fillStyle = color
+        ctx.fill()
+      } else {
+        ctx.strokeStyle = color
+        ctx.stroke()
+      }
+    }
+    for (const epoch of track?.epochs ?? []) {
+      for (const alternative of epoch.alternatives ?? []) {
+        drawTrackPosition(alternative, '#f1aeff', false)
+      }
+    }
+    for (const epoch of track?.epochs ?? []) {
+      drawTrackPosition(epoch.position, '#f1aeff', true)
+    }
     if (searchCentre) {
       const { x, y } = project(searchCentre.ra, searchCentre.dec)
       ctx.strokeStyle = '#fff'
       wrappedArc(ctx, x, y, 11)
       ctx.stroke()
     }
-  }, [points, selected, searchCentre])
+  }, [points, selected, searchCentre, track])
   return (
     <canvas
       ref={canvas}
@@ -97,6 +118,7 @@ function SkyMap({ observations, selected, onSelect, searchCentre }) {
 
 export default function App() {
   const [observations, setObservations] = useState([])
+  const [track, setTrack] = useState(null)
   const [selected, setSelected] = useState(null)
   const [searchCentre, setSearchCentre] = useState(null)
   const observation = observations.find(
@@ -322,11 +344,17 @@ export default function App() {
         selected={selected}
         onSelect={setSelected}
         searchCentre={searchCentre}
+        track={track}
       />
       <p className="note">
         RA decreases from left to right. North is up.
         {searchCentre && ' The white ring marks the search centre.'}
       </p>
+      {track && (
+        <p className="note">
+          Purple dots mark track detections. Purple rings mark alternatives.
+        </p>
+      )}
       {searchCentre && (
         <p>
           Search region: RA {searchCentre.ra}°, Dec {searchCentre.dec}°, radius{' '}
@@ -388,6 +416,7 @@ export default function App() {
         </button>
       )}
       <SourceExplorer />
+      <TrackView track={track} setTrack={setTrack} />
     </main>
   )
 }
