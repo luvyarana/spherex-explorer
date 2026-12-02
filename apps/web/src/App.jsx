@@ -154,7 +154,7 @@ export default function App() {
       if (value) query.set(key, value)
     }
     setFormError('')
-    setSearchCentre({
+    await loadPage(query, [], {
       ra,
       dec,
       radius,
@@ -163,13 +163,9 @@ export default function App() {
       band: query.get('band'),
       product: query.get('product'),
     })
-    setObservations([])
-    setSelected(null)
-    setNextPage(null)
-    await loadPage(query, [])
   }
 
-  async function loadPage(query, previousRows) {
+  async function loadPage(query, previousRows, submittedRegion) {
     pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
@@ -193,6 +189,10 @@ export default function App() {
       const byId = new Map(previousRows.map((row) => [row.observation_id, row]))
       for (const row of rows) byId.set(row.observation_id, row)
       const combined = [...byId.values()]
+      if (submittedRegion) {
+        setSearchCentre(submittedRegion)
+        setSelected(null)
+      }
       setObservations(combined)
       const offset = Number(query.get('offset') ?? 0)
       setNextPage(
@@ -213,7 +213,9 @@ export default function App() {
         setStatus(
           more
             ? 'Could not load the next page. Select Load more observations to retry.'
-            : 'Observation search is unavailable. Try again.',
+            : searchCentre
+              ? 'Search failed. The previous search results are still shown.'
+              : 'Observation search is unavailable. Try again.',
         )
       }
     } finally {
