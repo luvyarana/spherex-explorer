@@ -1,6 +1,6 @@
 # Algorithmic Detection and Tracking of Moving Celestial Objects from Astronomical Data
 
-### Academic Project (AP)
+### Academic Project 
 
 **Current status:** The repository includes a React/Vite scaffold, locked Python dependencies, the nine-entity SQL schema, and automated checks. The API has a minimal health stub. Scientific processing, ORM models, and migrations are planned.
 
