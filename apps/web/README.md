@@ -17,3 +17,8 @@ route `/v1` to the configured API on the same origin. The map draws observation
 centres from the pages loaded so far. Load more to append the next page
 without clearing the current selection. Select a marker or use the result
 list to select an observation with the keyboard.
+
+Browser verification used a local fixture with two observation pages.
+Search displayed the first observation. Keyboard selection opened its
+details, Load more appended the second observation and preserved the
+selection, and Clear search reset the results and selection.
