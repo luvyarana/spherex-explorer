@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 
+function validPosition(position) {
+  return (
+    Number.isFinite(position?.ra_deg) &&
+    position.ra_deg >= 0 &&
+    position.ra_deg < 360 &&
+    Number.isFinite(position.dec_deg) &&
+    Math.abs(position.dec_deg) <= 90
+  )
+}
+
 function positionLabel(position) {
   return position
     ? `RA ${position.ra_deg}°, Dec ${position.dec_deg}°`
@@ -14,15 +24,15 @@ export default function TrackView({ track, setTrack }) {
   async function lookup(event) {
     event.preventDefault()
     const id = new FormData(event.currentTarget).get('track').trim()
+    pending.current?.abort()
+    pending.current = null
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) {
       setStatus('Enter a valid track UUID.')
       return
     }
-    pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
     const timeout = setTimeout(() => controller.abort(), 15000)
-    setTrack(null)
     setStatus('Loading track…')
     try {
       const response = await fetch(`/v1/tracks/${id}`, {
@@ -41,11 +51,25 @@ export default function TrackView({ track, setTrack }) {
       const result = await response.json()
       if (
         result?.track_id !== id.toLowerCase() ||
-        !Array.isArray(result.epochs)
+        typeof result.review_state !== 'string' ||
+        typeof result.provisional !== 'boolean' ||
+        !Array.isArray(result.flags) ||
+        result.flags.some((flag) => typeof flag !== 'string') ||
+        !Array.isArray(result.epochs) ||
+        !result.epochs.every(
+          (epoch) =>
+            epoch &&
+            typeof epoch.observation_id === 'string' &&
+            typeof epoch.midpoint === 'string' &&
+            (epoch.position == null || validPosition(epoch.position)) &&
+            Array.isArray(epoch.alternatives) &&
+            epoch.alternatives.every(validPosition),
+        )
       ) {
         throw new Error('Invalid track response')
       }
-      if (controller.signal.aborted) return
+      if (pending.current !== controller) return
+      if (controller.signal.aborted) throw new Error('Track lookup timed out')
       setTrack(result)
       setStatus('')
     } catch {
@@ -53,6 +77,7 @@ export default function TrackView({ track, setTrack }) {
         setStatus('Could not load the track. Try again.')
     } finally {
       clearTimeout(timeout)
+      if (pending.current === controller) pending.current = null
     }
   }
 
