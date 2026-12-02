@@ -155,10 +155,6 @@ class TrackFit:
     cov: np.ndarray
 
     @property
-    def p0(self) -> np.ndarray:
-        return self.params[:2]
-
-    @property
     def v(self) -> np.ndarray:
         return self.params[2:4]
 
