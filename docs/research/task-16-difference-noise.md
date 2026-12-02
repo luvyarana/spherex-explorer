@@ -1,0 +1,76 @@
+# Task 16 findings: difference variance and blank-sky qualification
+
+**Acceptance criterion:** propagate the difference variance and qualify it
+on blank sky before any significance is released.
+
+**Owner:** Luvya (taken over from Sainy on 2 Dec, with Task 14).
+**Code:** `workers/reduction/spherex_reduction/difference_noise.py`.
+**Tests:** `tests/test_difference_noise.py` (7, on the Task 15 constructed pair).
+
+## Method
+
+1. **Variance.** var(D) = var(B′) + k² var(A′) + A′² σ_k², where A′ and B′
+   are the matched inputs from Task 14 (a smoothed input's variance was
+   already convolved with the squared kernel) and σ_k is the flux-scale
+   uncertainty. The error of the background offset c (a median over about
+   10⁵ pixels) is negligible and left out.
+2. **Blank sky.** Valid pixels that are not within 3 px of a pixel above
+   3σ in either matched input.
+3. **Gate.** On blank sky, Z = D / √var(D) must have |median Z| ≤ 0.10 (the
+   criterion set in the Task 13 findings) and a robust scatter between 0.8
+   and 1.25, with at least 1,000 blank pixels. Otherwise significance is
+   refused with `noise:offset_too_large`, `noise:scatter_out_of_range` or
+   `noise:too_little_blank_sky`. All limits are provisional.
+4. **Correlated noise.** The matching kernel correlates neighbouring pixels.
+   The per-pixel variance stays right, but a sum over an aperture scatters
+   more than independent pixels predict. Up to 200 non-overlapping blank
+   apertures (radius 1.5 × the broader FWHM) measure that ratio. It is
+   recorded for photometry on the difference and is not gated.
+5. **Output.** `QualifiedDifference.significance()` returns Z only when the
+   gate is open. `write_difference_fits` writes the `difference_fits`
+   artifact (DIFF, VARIANCE and VALID planes, plus grid ID, archive IDs, k,
+   σ_k, c, the sign convention and the qualification in the header). It
+   never overwrites a file.
+
+## Results
+
+**Constructed pair** (Task 15 scene: reference FWHM 2.0 px, target 2.6 px,
+k = 1.1, c = 0.05, known noise):
+
+| Check | Result |
+| --- | --- |
+| Blank pixels | 76,997 |
+| Median Z / robust scatter | −0.007 / 0.986: **open** |
+| New source | Z > 20 |
+| Aperture-sum scatter | 1.27 (pixels 0.99): the kernel's correlated noise |
+| Matched variances understated ×0.4 | refused, `scatter_out_of_range` |
+| A 0.3σ background left in D | refused, `offset_too_large` |
+| Only a 20 × 20 px corner valid | refused, `too_little_blank_sky` |
+| FITS artifact | round-trips D, variance, mask and provenance |
+
+**Real data: no pair reaches Task 16 yet.** The DR1 M101 pair (`0346_4` /
+`0584_2`, detector 2, l2b-v27/7.0.5) was run through the whole chain on
+cutouts around the nucleus:
+
+| Box | A1 passband match | A11 stars (train + held out) | Task 14 | Task 15 |
+| --- | ---: | --- | --- | --- |
+| 120 px | 82% | 1 + 1 | too few stars | refused, `suitability:passband_mismatch` |
+| 200 px | 68% | 5 + 5 | too few stars | refused, same |
+| 300 px | 53% | 10 + 9 | too few stars | refused, same |
+| 500 px | 45% | 23 + 22, residuals too large | χ² 6.2, k = 0.954 | refused, same |
+
+Where the passbands match (within about 0.1° of the nucleus, A1) there are
+too few isolated stars to check alignment and PSF matching; where there are
+enough stars, the passbands differ. The l2b-v20 pair is refused for the
+same reason, and the five Ophelia exposures never repeat a passband at one
+sky position. Same-wavelength revisits come with later survey passes, so a
+real qualification needs a later pass or a deep field.
+
+## Limits
+
+- The variance qualification is shown on constructed images only.
+- The aperture-sum ratio is a single number for the whole image; a full
+  covariance model (the kernel's autocorrelation) would give it for any
+  aperture.
+- Blank sky is chosen by a 3σ cut in the inputs; faint sources below it
+  stay in and slightly widen the scatter.
