@@ -99,15 +99,14 @@ provenance is unavailable, including runs with no recorded input links.
 `GET /v1/candidates` accepts job UUID, sky cone, time range, flag, review
 state and pagination filters. `GET /v1/tracks/{track_id}` returns track
 epochs and alternatives, provisional status, motion rates and covariance
-when available. The injected `candidates` service applies visibility and
-filtering. A missing or concealed track returns 404. Production data
-wiring and track spectra and light curves are pending.
+when available. Pass `PostgresCandidateRead(pool, scope, authorize_track)` as
+`candidates` with schema v2.2. A missing or concealed track returns 404.
 
-Source spectrum and light curve routes read through the injected
-`source_science` service. Responses carry signed flux in µJy, wavelength
+Source spectrum and light curve routes read through `PostgresSourceScience(pool,
+authorize)` as `source_science`. Responses carry signed flux in µJy, wavelength
 in µm, timestamps with timezones and measurement status. Light curve
-points also carry passband keys and upper-limit metadata. The service
-must enforce visibility and use validated passband keys.
+points also carry passband keys and upper-limit metadata. Both adapters are
+verified against PostgreSQL 17 via `tests/test_api_postgres_integration.py`.
 
 `POST /v1/candidates/{track_id}/reviews` accepts a decision and a nonblank
 rationale. The injected `review_service` derives the reviewer identity
