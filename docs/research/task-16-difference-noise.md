@@ -18,8 +18,12 @@ on blank sky before any significance is released.
    the noise enough to shrink blank-sky Z to 0.93. The error of the
    background offset c (a median over about 10⁵ pixels) is negligible and
    left out.
-2. **Blank sky.** Valid pixels that are not within 3 px of a pixel above
-   3σ in either matched input.
+2. **Blank sky.** Valid pixels that are not within 3 px of a source in
+   either matched input, where a source is a 3 × 3 box average above 5σ.
+   An earlier single-pixel 3σ cut also removed the difference's own noise
+   peaks: blank-sky pixels beyond 3σ came out at 99 against 208 expected
+   (found by Task 17's tail check). With the box cut they are 231 against
+   216, and 5 against 5.1 beyond 4σ.
 3. **Gate.** On blank sky, Z = D / √var(D) must have |median Z| ≤ 0.10 (the
    criterion set in the Task 13 findings) and a robust scatter between 0.8
    and 1.25, with at least 1,000 blank pixels. Otherwise significance is
@@ -43,7 +47,7 @@ k = 1.1, c = 0.05, known noise):
 
 | Check | Result |
 | --- | --- |
-| Blank pixels | 76,997 |
+| Blank pixels | 79,840 |
 | Median Z / robust scatter | −0.007 / 0.986: **open** |
 | New source | Z > 20 |
 | Aperture-sum scatter | 1.27 (pixels 0.99): the kernel's correlated noise |
@@ -76,5 +80,5 @@ real qualification needs a later pass or a deep field.
 - The aperture-sum ratio is a single number for the whole image; a full
   covariance model (the kernel's autocorrelation) would give it for any
   aperture.
-- Blank sky is chosen by a 3σ cut in the inputs; faint sources below it
-  stay in and slightly widen the scatter.
+- Faint sources below the 5σ box cut stay in the blank sky and slightly
+  widen the scatter.

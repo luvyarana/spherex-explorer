@@ -10,7 +10,8 @@ significance. This module:
    the background offset c (a median over ~10^5 pixels) is negligible and left
    out.
 2. **Qualifies it on blank sky.** Pixels away from any source in either input
-   give Z = D / sqrt(var(D)). The variance is accepted only if
+   (found in 3 x 3 box averages, so a pixel's own noise does not decide) give
+   Z = D / sqrt(var(D)). The variance is accepted only if
    |median Z| <= MAX_MEDIAN_Z (the Task 13 criterion) and the robust scatter
    of Z lies within SCATTER_RANGE. Aperture sums on blank sky are measured too:
    the kernel correlates neighbouring pixels, so a sum over an aperture
@@ -37,7 +38,7 @@ from .difference import DifferenceImage
 
 MAX_MEDIAN_Z = 0.10  # agreed in the Task 13 findings
 SCATTER_RANGE = (0.8, 1.25)  # robust scatter of blank-sky Z
-SOURCE_SNR = 3.0  # an input pixel above this is treated as a source
+SOURCE_SNR = 5.0  # a 3 x 3 box average above this is treated as a source
 SOURCE_GROW_PIX = 3  # and so are its neighbours within this distance
 MIN_BLANK_PIXELS = 1000
 N_APERTURES = 200
@@ -107,11 +108,23 @@ def difference_variance(d: DifferenceImage) -> np.ndarray:
 
 
 def _blank_sky(d: DifferenceImage, variance: np.ndarray) -> np.ndarray:
-    """Valid pixels away from any source in either matched input."""
+    """Valid pixels away from any source in either matched input.
+
+    Sources are found in 3 x 3 box averages: a real source spans several
+    pixels, while one pixel's own noise peak moves the box by only a third.
+    Cutting on single pixels would drop the difference's own noise peaks and
+    make the blank-sky tails look lighter than they are (task 17).
+    """
     sources = np.zeros(d.valid.shape, dtype=bool)
     for img in (d.reference, d.target):
+        ok = d.valid & np.isfinite(img.science) & np.isfinite(img.variance)
+        excess = np.where(ok, img.science - np.nanmedian(img.science[ok]), 0.0)
+        count = ndimage.uniform_filter(ok.astype(float), 3)
         with np.errstate(invalid="ignore", divide="ignore"):
-            snr = np.abs(img.science - np.nanmedian(img.science[d.valid])) / np.sqrt(img.variance)
+            mean = ndimage.uniform_filter(excess, 3) / count
+            mean_sigma = np.sqrt(ndimage.uniform_filter(np.where(ok, img.variance, 0.0), 3)
+                                 / count / (9 * count))  # fmt: skip
+            snr = np.abs(mean) / mean_sigma
         sources |= np.nan_to_num(snr, nan=0.0) > SOURCE_SNR
     grow = SOURCE_GROW_PIX
     disk = np.hypot(*np.mgrid[-grow : grow + 1, -grow : grow + 1]) <= grow
