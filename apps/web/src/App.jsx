@@ -85,6 +85,20 @@ export default function App() {
       dec_deg: dec,
       radius_deg: radius,
     })
+    const start = values.get('start')
+    const end = values.get('end')
+    if (start && end && start >= end) {
+      setStatus('The start time must be earlier than the end time.')
+      return
+    }
+    for (const key of ['start', 'end']) {
+      const value = values.get(key)
+      if (value) query.set(key, new Date(value + 'Z').toISOString())
+    }
+    for (const key of ['band', 'product']) {
+      const value = values.get(key).trim()
+      if (value) query.set(key, value)
+    }
     setObservations([])
     setSelected(null)
     setNextPage(null)
@@ -169,6 +183,22 @@ export default function App() {
             step="any"
             required
           />
+        </label>
+        <label>
+          From (UTC)
+          <input name="start" type="datetime-local" />
+        </label>
+        <label>
+          Before (UTC)
+          <input name="end" type="datetime-local" />
+        </label>
+        <label>
+          Band
+          <input name="band" maxLength={64} />
+        </label>
+        <label>
+          Product
+          <input name="product" maxLength={64} />
         </label>
         <button type="submit">Search</button>
       </form>
