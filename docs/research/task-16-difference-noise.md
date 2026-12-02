@@ -38,7 +38,9 @@ on blank sky before any significance is released.
    gate is open. `write_difference_fits` writes the `difference_fits`
    artifact (DIFF, VARIANCE and VALID planes, plus grid ID, archive IDs, k,
    σ_k, c, the sign convention and the qualification in the header). It
-   never overwrites a file.
+   never overwrites a file. `persistence.insert_artifact` records it as a
+   job-level `difference_fits` artifact (no observation, plane `primary`)
+   with its SHA-256; the database checks the type, checksum and inputs.
 
 ## Results
 

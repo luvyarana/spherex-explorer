@@ -44,6 +44,16 @@ RA = 0 meridian.
 | Dec 89°, 89.99°, 89.9999°, 90°, −90° | Finite; correct eigenvalues; correlation within [−1, 1] |
 | Two detections 0.4 px apart across RA 0 | Separation 2.46″ (not 360°) |
 
+## Astrometric floor and spacecraft position (2 Dec)
+
+- Each sky covariance gets 0.17″ added in quadrature per axis, measured
+  from stars on DR1 detector 2 (`ASTROMETRIC_FLOOR_ARCSEC`).
+- A detection can carry the spacecraft position at mid-exposure
+  (`observer_km`) for the parallax term in Task 21. It is **not stored**:
+  like sky position and time in the v1 schema, it comes from the
+  observation's FITS header (`wcs.observer_position_km`), so a loaded
+  detection gets it from its observation's file.
+
 ## Links
 
 - **Residual evidence** (a peak in a difference image) must sit on a
