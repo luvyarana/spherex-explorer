@@ -63,6 +63,8 @@ export default function App() {
   const [status, setStatus] = useState(
     'Enter a sky region to find observations.',
   )
+  const [nextPage, setNextPage] = useState(null)
+  const [loading, setLoading] = useState(false)
   const pending = useRef(null)
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -78,9 +80,6 @@ export default function App() {
       )
       return
     }
-    pending.current?.abort()
-    const controller = new AbortController()
-    pending.current = controller
     const query = new URLSearchParams({
       ra_deg: ra,
       dec_deg: dec,
@@ -88,6 +87,15 @@ export default function App() {
     })
     setObservations([])
     setSelected(null)
+    setNextPage(null)
+    await loadPage(query, [])
+  }
+
+  async function loadPage(query, previousRows) {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    setLoading(true)
     setStatus('Searching…')
     try {
       const response = await fetch(`/v1/observations?${query}`, {
@@ -99,15 +107,29 @@ export default function App() {
         validPosition(row.ra_center_deg, row.dec_center_deg),
       )
       if (controller.signal.aborted) return
-      setObservations(rows)
+      const byId = new Map(previousRows.map((row) => [row.observation_id, row]))
+      for (const row of rows) byId.set(row.observation_id, row)
+      const combined = [...byId.values()]
+      setObservations(combined)
+      const offset = Number(query.get('offset') ?? 0)
+      setNextPage(
+        Number.isSafeInteger(page.next_offset) && page.next_offset > offset
+          ? new URLSearchParams({
+              ...Object.fromEntries(query),
+              offset: page.next_offset,
+            })
+          : null,
+      )
       setStatus(
-        rows.length
-          ? `Showing ${rows.length} observations.`
+        combined.length
+          ? `Showing ${combined.length} observations.`
           : 'No observations found.',
       )
     } catch {
       if (!controller.signal.aborted)
         setStatus('Observation search is unavailable. Try again.')
+    } finally {
+      if (!controller.signal.aborted) setLoading(false)
     }
   }
 
@@ -170,6 +192,15 @@ export default function App() {
             </li>
           ))}
         </ul>
+      )}
+      {nextPage && (
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => loadPage(nextPage, observations)}
+        >
+          Load more observations
+        </button>
       )}
     </main>
   )
