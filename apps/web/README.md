@@ -22,3 +22,8 @@ Browser verification used a local fixture with two observation pages.
 Search displayed the first observation. Keyboard selection opened its
 details, Load more appended the second observation and preserved the
 selection, and Clear search reset the results and selection.
+
+The browser also passed a local integration check through Vite, the Task 30
+observation adapter and PostgreSQL 17. A D2 cone crossing RA 0° returned the
+two allowed seeded observations and excluded a third outside the test access
+scope. Keyboard selection displayed the selected row's product and capability.
