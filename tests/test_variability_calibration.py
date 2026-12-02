@@ -4,6 +4,7 @@ import csv
 import runpy
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/validate_variability_calibration.py"
@@ -22,9 +23,28 @@ def test_calibration_study_is_reproducible_and_records_denominators(tmp_path):
     for row in rows:
         count = int(row["false_positive_count"])
         assert 0 <= count <= 8
-        assert float(row["false_positive_fraction"]) == count / 8
+        rate = count / 8
+        assert float(row["false_positive_fraction"]) == rate
+        expected_se = (rate * (1.0 - rate) / 8) ** 0.5
+        assert float(row["binomial_standard_error"]) == pytest.approx(expected_se)
+        assert float(row["wilson_95_ci_low"]) <= rate
+        assert rate <= float(row["wilson_95_ci_high"])
     with pytest.raises(ValueError, match="positive"):
         run(first, trials=0)
+
+
+def test_vectorized_study_matches_variability_function():
+    from spherex_reduction.variability import assess_constant_flux
+
+    module = runpy.run_path(str(SCRIPT))
+    count = module["_rejection_count"]
+    rng = np.random.default_rng(932)
+    sigma = 5.0
+    samples = rng.normal(1000.0, sigma, size=(20, 6))
+    expected = sum(
+        assess_constant_flux(sample, np.full(6, sigma)).p_value < 0.05 for sample in samples
+    )
+    assert count(samples, sigma) == expected
 
 
 def test_known_calibration_scatter_restores_nominal_false_positive_rate(tmp_path):
