@@ -9,6 +9,8 @@ Then set, for example::
 
     SPHEREX_SAMPLE_FITS=DIRECTORY/level2_2025W17_4B_0001_1D2_spx_l2b-v20-2025-240.fits
     SPHEREX_SAMPLE_FITS_2=DIRECTORY/level2_2025W17_4B_0001_2D2_spx_l2b-v20-2025-240.fits
+    SPHEREX_OPHELIA_DR1_FITS=DIRECTORY/level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits
+    SPHEREX_OPHELIA_DR1_DIR=DIRECTORY
 
 On macOS, uv's Python has no trusted root certificates, so IRSA fails with
 CERTIFICATE_VERIFY_FAILED. Export the system roots once and point Python at them::
@@ -25,7 +27,7 @@ from pathlib import Path
 from spherex_reduction.archive import download_product
 
 IRSA = "https://irsa.ipac.caltech.edu/ibe/data/spherex"
-# name -> (archive path, SHA-256). The Ophelia DR1 pair can be added once its hashes are pinned.
+# name -> (archive path, SHA-256)
 FILES = {
     "level2_2025W17_4B_0001_1D2_spx_l2b-v20-2025-240.fits": (
         "qr2/level2/2025W17_4B/l2b-v20-2025-240/2",
@@ -34,6 +36,15 @@ FILES = {
     "level2_2025W17_4B_0001_2D2_spx_l2b-v20-2025-240.fits": (
         "qr2/level2/2025W17_4B/l2b-v20-2025-240/2",
         "093e12463ea3383382b340de65e33fe509422635cff3d8c730e468670ca200e2",
+    ),
+    # the DR1 Ophelia pair: July 30 (masked at Ophelia) and August 3, detector 2
+    "level2_2025W31_1A_0538_4D2_spx_l2b-v27-2026-222.fits": (
+        "dr1/level2/2025W31_1A/l2b-v27-2026-222/2",
+        "13989edb5d549bbceb85f5b88aa2082ee7039e3ae856586170f91fb69095e840",
+    ),
+    "level2_2025W31_2A_0552_1D2_spx_l2b-v27-2026-225.fits": (
+        "dr1/level2/2025W31_2A/l2b-v27-2026-225/2",
+        "42583d0efe95e50e62e305eabc9c99c2f6abedb7dde5b389274a5de7104a6916",
     ),
 }
 MAX_BYTES = 100_000_000
