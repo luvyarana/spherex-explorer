@@ -17,7 +17,7 @@ IRSA_HOST = "irsa.ipac.caltech.edu"
 
 
 def validate_archive_url(url: str) -> None:
-    """Require HTTPS to the IRSA archive, without URL credentials."""
+    """Require HTTPS to the IRSA archive, without credentials, query or fragment."""
     parsed = urlsplit(url)
     if (
         parsed.scheme != "https"
@@ -25,6 +25,8 @@ def validate_archive_url(url: str) -> None:
         or parsed.port not in (None, 443)
         or parsed.username is not None
         or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
     ):
         raise ValueError("Expected an HTTPS URL on the IRSA archive.")
 

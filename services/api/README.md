@@ -1,35 +1,33 @@
-# Task 30 API service
+# SPHEREx Explorer API (Task 30)
 
 This service is in development. The request models in `contracts.py` cover
 ordered comparison inputs and standalone measurement targets. POST comparison
 and measurement routes validate requests and call an injected submission
 service. Without that service they return 503. The service must authorize
 the caller and commit the job before returning its UUID; HTTP 202 includes
-that ID and its status URL. The current tests use a test backend, not a real
-database transaction. `GET /v1/jobs/{job_id}` uses an injected `job_status` service to return job
-state, stage, reason code, retryability and output source or track IDs. The
-service must enforce access before returning any job data. The route returns
-503 until a service is configured. Production authorization, submission persistence
-and dispatch still need adapters.
+that ID and its status URL. `GET /v1/jobs/{job_id}` uses an injected
+`job_status` service to return job state, reason code, retryability and output
+IDs. The service must enforce access before returning any job data. Every
+route returns 503 until its service is configured.
 
 `PostgresJobStatus(db, authorize)` reads the stored state and reason code
 by public job UUID. It checks access through the supplied callback before
-querying. A `retrying` job reports that a retry is scheduled. This adapter
-leaves stage and output IDs empty until their worker and visibility contracts
-are wired.
+querying. A `retrying` job will be claimed again by a worker. For a
+succeeded ingest job it returns the published observation's public UUID in
+`output_observation_ids`; `stage`, `output_source_ids` and
+`output_track_ids` stay empty until comparison and measurement jobs exist
+(A25).
 
-The API dependencies are separate from the locked scientific environment:
+The API's dependencies (FastAPI, Pydantic, asyncpg, Uvicorn, and httpx for
+tests) are part of the locked project environment:
 
 ```sh
-python -m pip install -r services/api/requirements-test.txt
-PYTHONPATH=workers/reduction python -m pytest tests/test_api_contracts.py tests/test_api_health.py
+uv sync --locked
+uv run pytest tests/test_api_contracts.py tests/test_api_health.py tests/test_api_submissions.py
 ```
 
-Use Python 3.12 for the project environment. The initial local HTTP checks
-were run on Python 3.14; Python 3.12 CI coverage remains to be connected.
-The requirements pin direct dependencies, not a complete transitive lock.
-API tests skip when their optional service dependencies are absent.
-Run `tests/test_api_submissions.py` as well to verify submission routing.
+CI runs these on every push, and runs `tests/test_api_postgres_integration.py`
+against a throwaway PostgreSQL 17 database with schema v2.2.
 
 `create_app(probes=...)` accepts asynchronous boolean probes for PostgreSQL
 and a recent worker heartbeat. All must return `True` for
@@ -86,9 +84,11 @@ service is configured.
 Pass `PostgresObservationSearch(db, scope)` as `observation_search` with
 schema v2.2. The scope returns visible observation UUIDs and their
 capabilities. Time filtering includes the start and excludes the end.
-Region filtering uses bounding caps, so some returned footprints may miss
-the cone. Observations without spherical footprints are excluded from
-region searches. Pagination orders by exposure midpoint and public UUID.
+A cone search first takes the observations whose bounding caps meet the cone
+(`footprint_candidates`), then keeps only those whose stored footprint
+polygon reaches the cone (`Footprint.reaches`). Observations without
+spherical footprints are excluded from region searches. Pagination orders by
+exposure midpoint and public UUID.
 
 `GET /v1/provenance/{run_id}` reports recorded job inputs by observation UUID,
 archive ID and SHA-256. Pass `PostgresProvenance(db, authorize)` as
@@ -97,16 +97,24 @@ The adapter returns 404 for a missing run and 409 when immutable input
 provenance is unavailable, including runs with no recorded input links.
 
 `GET /v1/candidates` accepts job UUID, sky cone, time range, flag, review
-state and pagination filters. `GET /v1/tracks/{track_id}` returns track
-epochs and alternatives, provisional status, motion rates and covariance
-when available. Pass `PostgresCandidateRead(pool, scope, authorize_track)` as
+state and pagination filters. A track matches the time range or cone when
+any of its member detections does, since a moving object is somewhere else
+at each epoch. `flag` must be one of the `TrackQualityFlag` names (422
+otherwise) and is filtered in SQL. `GET /v1/tracks/{track_id}` returns track
+epochs, provisional status, motion rates and, when fitted, the rate
+variances; the off-diagonal covariance terms are null because the schema
+stores only per-axis uncertainties. `alternatives` stays empty until
+alternative links are stored. Pass `PostgresCandidateRead(pool, scope, authorize_track)` as
 `candidates` with schema v2.2. A missing or concealed track returns 404.
 
 Source spectrum and light curve routes read through `PostgresSourceScience(pool,
-authorize)` as `source_science`. Responses carry signed flux in µJy, wavelength
-in µm, timestamps with timezones and measurement status. Light curve
-points also carry passband keys and upper-limit metadata. Both adapters are
-verified against PostgreSQL 17 via `tests/test_api_postgres_integration.py`.
+authorize)` as `source_science`. Responses carry signed flux in µJy,
+wavelength in µm, timestamps with timezones and measurement status. An upper
+limit is reported with status `upper_limit` in both routes, keeps its signed
+flux, and carries `upper_limit_ujy` = max(0, flux) + `limit_sigma` ×
+uncertainty (the A18/A21 rule) and its one-sided Gaussian
+`limit_confidence`. `passband_key` is null: the detector alone does not
+define a passband, and A21 passband groups are not stored yet.
 
 `POST /v1/candidates/{track_id}/reviews` accepts a decision and a nonblank
 rationale. The injected `review_service` derives the reviewer identity
@@ -117,7 +125,9 @@ with HTTP 201 after that service succeeds.
 Use `PostgresCandidateReview(pool.acquire, authorize_review)` as the review
 service. The callback verifies credentials and track access on the supplied
 connection. It returns the verified reviewer identity, returns `None` for
-a concealed or missing track, or raises an HTTP authentication error.
+a concealed or missing track, or raises an HTTP error (401 or 403).
+`create_review_app` below raises 403 for any track outside a token's grant,
+whether or not it exists, so it never reveals which tracks exist.
 The write appends the review and sets the track state to accepted, rejected
 or under review in one transaction.
 
@@ -130,13 +140,11 @@ Replace the configuration and restart to revoke a token. The factory
 configures the review endpoint and leaves other services to their own
 application wiring.
 
-Local PostgreSQL 17.11 verification on schema v2.2 exercised the ingest
-HTTP route with a test authorization policy and a transactional grant
-table. An authorized request returned 202 after the job and its grant
-committed. The returned status URL reported `queued` to the caller
-allowed to read it. A simulated grant failure rolled back both rows.
-This check covers submission and status lookup. Worker dispatch,
-download and observation publication require the worker integration.
+`tests/test_api_postgres_integration.py` covers the ingest route (401
+without credentials, 202 and `queued` with them), a grant failure rolling
+back the queued job, the exact cone filter, candidate filters across
+epochs, upper limits, and reviews through `create_review_app` (401, 401
+for a wrong token, 403 outside the grant, 201).
 
 
 ## PostgreSQL job dispatch
@@ -149,22 +157,20 @@ The lease and attempt token let workers reclaim expired work and prevent
 stale attempts from publishing results. Task 31 owns the claim, heartbeat
 and retry implementation.
 
-On PostgreSQL 17.11, a seeded queued ingest job returned an empty
-`output_observation_ids` list even with an observation link present.
-After setting the job to `succeeded`, the status adapter returned the
-linked observation's public UUID. This verifies the status lookup with
-seeded rows. The full ingest lifecycle awaits the Task 31 worker.
+The status adapter returns output observation IDs only for succeeded
+ingest jobs, so a queued job with an early input link reports none.
 
 ### Run the ingest worker locally
 
-Install `asyncpg` in the project Python environment and apply the database
-schema through v2.2. Configure spectral band rows named by detector, such
-as `D2`. Set `SPHEREX_DATABASE_URL` for the worker connection, then run:
+Apply the database schema through v2.2 and the detector bands, set
+`SPHEREX_DATABASE_URL`, then run the worker:
 
 ```sh
-PYTHONPATH=workers/reduction python -m spherex_reduction.ingest_worker /path/to/fits-store
+psql "$SPHEREX_DATABASE_URL" -f docs/database/seed_spectral_bands.sql
+uv run python -m spherex_reduction.ingest_worker /path/to/fits-store
 ```
 
+Without the band rows every job fails with `DETECTOR_BAND_NOT_CONFIGURED`.
 Add `--once` to process at most one eligible job. The storage directory
 must be available to downstream science processes.
 
@@ -172,6 +178,38 @@ Worker defaults:
 - `--lease-seconds 600` (10 minutes): bounds crash recovery while giving FITS downloads headroom.
 - `--heartbeat-interval 60` (1 minute): renews the active owner's lease ~10 times per lease window during downloads (`renew_lease`).
 - `--poll-interval 2` (2 seconds): balances queue responsiveness against idle PostgreSQL polling load.
+
+**Retries.** Each attempt's download already retries transient failures
+three times with growing waits (`download_product`). A job whose download
+still fails transiently becomes `retrying` and is claimed again on the next
+poll, at most three attempts in all. A job whose worker dies keeps its lease
+until it expires, is then claimed again, and after three attempts fails with
+`ATTEMPT_LIMIT`. An unexpected error in one job is logged and the worker
+carries on; a lost database connection is reopened.
+
+**Reason codes** a client can see in `reason_code`:
+
+| Code | State | Meaning |
+| --- | --- | --- |
+| `ARCHIVE_UNAVAILABLE` | `retrying`, then `failed` | network error, timeout, incomplete download, HTTP 429 or 5xx |
+| `ARCHIVE_PRODUCT_NOT_FOUND` | `rejected` | HTTP 404 |
+| `ARCHIVE_REQUEST_REJECTED` | `rejected` | any other HTTP error |
+| `INVALID_ARCHIVE_PRODUCT` | `rejected` | the URL or product failed validation |
+| `NOT_A_FITS_PRODUCT` | `rejected` | no readable `IMAGE` extension with `DETECTOR` |
+| `DETECTOR_BAND_NOT_CONFIGURED` | `failed` | no `spectral_band` row for the detector |
+| `ARCHIVE_CHECKSUM_MISMATCH` | `rejected` | the archive ID is stored with a different SHA-256 |
+| `LOCAL_STORAGE_ERROR` | `failed` | the store directory could not be written |
+| `ATTEMPT_LIMIT` | `failed` | three attempts used |
+
+**Disk.** Each attempt downloads to `<store>/<lease token>/`. Only a file that
+becomes a stored observation is kept; every other download (failed,
+refused, fenced, or a duplicate of an observation already stored) is
+removed when its attempt ends.
+
+**Liveness.** The worker names its PostgreSQL connection
+`spherex-ingest-worker`; `ingest_worker.worker_connected(db)` is true while
+one is connected, even with an empty queue, and is the API's `worker`
+readiness probe.
 
 #### Task 31 scope boundary
 
@@ -182,17 +220,8 @@ A24 governs the schema/persistence lease and publication contract. Classical
 worker execution for `comparison` and `measurement` jobs belongs to A25 and is
 not claimed by `ingest_worker`.
 
-Verified on PostgreSQL 17.11 using a cached Ophelia DR1 FITS file in place
-of the network download. A queued job and a job with an expired lease
-both reached `succeeded` and exposed the same observation UUID through
-the status adapter. The database held one observation and one footprint,
-with one input link per job. The worker returned no work on the empty
-queue.
-
-Concurrent claims, lease expiration/reclaim, stale-worker fencing, heartbeat
-lease renewal, retry/error classification, and atomic publication rollback are
-verified against PostgreSQL 17 via:
-
-```sh
-SPHEREX_TEST_DATABASE_URL=postgresql://... PYTHONPATH=workers/reduction pytest tests/test_ingest_worker_integration.py
-```
+`tests/test_ingest_worker_integration.py` covers concurrent claims, lease
+expiry and reclaim, stale-worker fencing, heartbeat renewal, error
+classification by HTTP code, the attempt limit, atomic publication
+rollback, download clean-up, the poll loop surviving an unexpected error and
+the liveness probe. CI runs it against PostgreSQL 17.

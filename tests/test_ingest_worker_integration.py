@@ -95,6 +95,19 @@ async def _insert_ingest_job(
     )
 
 
+async def _isolate_queue(db) -> None:
+    """Retire ingest jobs left by other runs: the worker claims any ingest job."""
+    await db.execute(
+        "UPDATE comparison_job SET status = 'failed', reason_code = 'TEST_ISOLATION', "
+        "lease_token = NULL, lease_expires_at = NULL "
+        "WHERE job_type = 'ingest' AND status IN ('queued', 'retrying', 'running')"
+    )
+
+
+def _downloads(root) -> list:
+    return sorted(p.name for p in root.rglob("*.fits"))
+
+
 async def _cleanup(db, job_ids: list[int], archive_ids: list[str]) -> None:
     if job_ids:
         await db.execute("DELETE FROM comparison_job WHERE job_id = ANY($1::bigint[])", job_ids)
@@ -123,7 +136,7 @@ def test_concurrent_claims_and_empty_queue(monkeypatch, tmp_path):
         job_ids: list[int] = []
         try:
             await _ensure_band(setup_db, "D2")
-            # Clear any leftover queued/retrying ingest jobs from other runs? No, just assert ours.
+            await _isolate_queue(setup_db)
             # Test 1: two workers compete for a single queued job.
             j1 = await _insert_ingest_job(setup_db, url_a)
             # Non-ingest job must never be claimed by ingest_worker.
@@ -199,6 +212,8 @@ def test_concurrent_claims_and_empty_queue(monkeypatch, tmp_path):
                 )
                 assert obs_count_a == 1
                 assert obs_count_b == 1
+                # one kept file per stored observation; duplicates' downloads are removed
+                assert _downloads(tmp_path) == [f"{aid_a}.fits", f"{aid_b}.fits"]
             finally:
                 await w1.close()
                 await w2.close()
@@ -223,7 +238,7 @@ def test_lease_expiration_reclaim_and_stale_worker_fencing(monkeypatch, tmp_path
 
     def slow_or_fast_download(u, destination, *, max_bytes, attempts=1):
         destination.write_bytes(payload)
-        if "stale" in str(destination):
+        if destination.parent.parent.name == "stale":
             entered_download.set()
             assert release_stale_worker.wait(timeout=10)
         _, archive_id = archive.archive_product_identity(u)
@@ -244,6 +259,7 @@ def test_lease_expiration_reclaim_and_stale_worker_fencing(monkeypatch, tmp_path
         job_ids: list[int] = []
         try:
             await _ensure_band(setup_db, "D2")
+            await _isolate_queue(setup_db)
             j1 = await _insert_ingest_job(setup_db, url)
             job_ids.append(j1)
 
@@ -299,6 +315,11 @@ def test_lease_expiration_reclaim_and_stale_worker_fencing(monkeypatch, tmp_path
                 )
                 assert inputs == 1
                 assert obs == 1
+                row = await setup_db.fetchrow(
+                    "SELECT status, lease_token FROM comparison_job WHERE job_id = $1", j1
+                )
+                assert (row["status"], row["lease_token"]) == ("succeeded", None)
+                assert not any((tmp_path / "stale").rglob("*.fits"))  # fenced: removed
             finally:
                 await w_stale.close()
                 await w_fresh.close()
@@ -339,6 +360,7 @@ def test_heartbeat_renews_active_lease_and_rejects_stale_owner(monkeypatch, tmp_
         job_ids: list[int] = []
         try:
             await _ensure_band(setup_db, "D2")
+            await _isolate_queue(setup_db)
             # Direct renew_lease checks: active owner succeeds, wrong token fails, expired fails.
             j_direct = await _insert_ingest_job(setup_db, url)
             job_ids.append(j_direct)
@@ -423,6 +445,7 @@ def test_retry_error_classification_and_atomic_publication(monkeypatch, tmp_path
         job_ids: list[int] = []
         try:
             await _ensure_band(setup_db, "D2")
+            await _isolate_queue(setup_db)
             # 1. Retryable error -> retrying -> retrying -> failed (attempt 3).
             j_retry = await _insert_ingest_job(setup_db, url_ok)
             job_ids.append(j_retry)
@@ -506,3 +529,131 @@ def test_retry_error_classification_and_atomic_publication(monkeypatch, tmp_path
             await setup_db.close()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "code,expected",
+    [
+        (503, ("retrying", "ARCHIVE_UNAVAILABLE")),
+        (429, ("retrying", "ARCHIVE_UNAVAILABLE")),
+        (403, ("rejected", "ARCHIVE_REQUEST_REJECTED")),
+    ],
+)
+def test_http_error_codes_are_classified(monkeypatch, tmp_path, code, expected):
+    dsn = _require_db_url()
+    import asyncpg
+
+    url = f"https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/level2_{uuid4().hex}.fits"
+    error = HTTPError(url, code, "fixture", {}, None)
+    monkeypatch.setattr(ingest_worker, "download_product", _fake_downloader({url: error}))
+
+    async def scenario():
+        db = await asyncpg.connect(dsn)
+        try:
+            await _isolate_queue(db)
+            job = await _insert_ingest_job(db, url)
+            try:
+                assert await ingest_worker.run_once(db, tmp_path, max_bytes=1_000_000)
+                row = await db.fetchrow(
+                    "SELECT status, reason_code FROM comparison_job WHERE job_id = $1", job
+                )
+                assert (row["status"], row["reason_code"]) == expected
+                assert _downloads(tmp_path) == []
+            finally:
+                await _cleanup(db, [job], [])
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_job_whose_worker_keeps_dying_fails_with_the_attempt_limit(tmp_path):
+    dsn = _require_db_url()
+    import asyncpg
+
+    url = f"https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/level2_{uuid4().hex}.fits"
+
+    async def scenario():
+        db = await asyncpg.connect(dsn)
+        try:
+            await _isolate_queue(db)
+            # three earlier attempts, the last one's worker died holding the lease
+            job = await db.fetchval(
+                """
+                INSERT INTO comparison_job (job_type, status, parameters, attempt_count,
+                                            lease_token, lease_expires_at)
+                VALUES ('ingest', 'running', jsonb_build_object('archive_url', $1::text), 3,
+                        gen_random_uuid(), clock_timestamp() - interval '1 second')
+                RETURNING job_id
+                """,
+                url,
+            )
+            try:
+                assert await ingest_worker.run_once(db, tmp_path, max_bytes=1_000_000)
+                row = await db.fetchrow(
+                    "SELECT status, reason_code, lease_token FROM comparison_job WHERE job_id = $1",
+                    job,
+                )
+                assert tuple(row) == ("failed", "ATTEMPT_LIMIT", None)
+            finally:
+                await _cleanup(db, [job], [])
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_the_poll_loop_survives_an_unexpected_error(monkeypatch, tmp_path):
+    dsn = _require_db_url()
+    import asyncpg
+
+    url = f"https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/level2_{uuid4().hex}.fits"
+
+    def broken_download(*_args, **_kwargs):
+        raise KeyError("an error the worker does not classify")
+
+    monkeypatch.setattr(ingest_worker, "download_product", broken_download)
+
+    async def scenario():
+        db = await asyncpg.connect(dsn)
+        try:
+            await _isolate_queue(db)
+            job = await _insert_ingest_job(db, url)
+            try:
+                await ingest_worker.poll(dsn, tmp_path, max_bytes=1_000_000, once=True)
+                row = await db.fetchrow(
+                    "SELECT status, attempt_count FROM comparison_job WHERE job_id = $1", job
+                )
+                # still leased: claimed again when the lease expires
+                assert tuple(row) == ("running", 1)
+                assert _downloads(tmp_path) == []
+            finally:
+                await _cleanup(db, [job], [])
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_the_api_can_see_a_connected_worker():
+    dsn = _require_db_url()
+    import asyncpg
+
+    async def scenario():
+        observer = await asyncpg.connect(dsn)
+        try:
+            before = await ingest_worker.worker_connected(observer)
+            worker = await asyncpg.connect(
+                dsn, server_settings={"application_name": ingest_worker.WORKER_APPLICATION_NAME}
+            )
+            try:
+                during = await ingest_worker.worker_connected(observer)
+            finally:
+                await worker.close()
+            return before, during
+        finally:
+            await observer.close()
+
+    before, during = asyncio.run(scenario())
+    assert during is True
+    assert before is False  # no worker connected in the test database beforehand

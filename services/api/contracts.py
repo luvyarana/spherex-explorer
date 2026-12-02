@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from spherex_reduction.archive import archive_product_identity
+from spherex_reduction.track_quality import TrackQualityFlag
 
 FiniteRA = Annotated[float, Field(ge=0, lt=360, allow_inf_nan=False)]
 FiniteDec = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
@@ -165,8 +166,10 @@ class RunProvenance(Contract):
 
 
 class CandidateQuery(TimedSkyPageQuery):
+    """Time range and cone match a track when any member detection falls inside them."""
+
     job_id: UUID | None = None
-    flag: str | None = Field(default=None, min_length=1, max_length=64)
+    flag: TrackQualityFlag | None = None
     review_state: str | None = Field(default=None, min_length=1, max_length=64)
 
 
@@ -197,30 +200,36 @@ class TrackDetail(CandidateSummary):
     epochs: list[TrackEpoch]
     east_rate_arcsec_per_hour: FiniteRate | None = None
     north_rate_arcsec_per_hour: FiniteRate | None = None
-    rate_covariance: tuple[tuple[FiniteRate, FiniteRate], tuple[FiniteRate, FiniteRate]] | None = (
-        None
-    )
+    # Only the per-axis variances are stored; the off-diagonal terms are unknown (null).
+    rate_covariance: (
+        tuple[tuple[FiniteRate, FiniteRate | None], tuple[FiniteRate | None, FiniteRate]] | None
+    ) = None
 
 
 class SpectrumSample(Contract):
+    """One measurement. An upper limit keeps its signed flux and carries the limit,
+    max(0, flux) + limit_sigma x uncertainty, with its one-sided Gaussian confidence."""
+
     archive_id: str
     observation_time: AwareDatetime
-    status: Literal["measured", "masked", "no_coverage"]
+    status: Literal["measured", "masked", "no_coverage", "upper_limit"]
     wavelength_um: FiniteRate | None = None
     bandwidth_um: FiniteRate | None = None
     flux_ujy: FiniteRate | None = None
     flux_uncertainty_ujy: FiniteRate | None = None
     wavelength_provenance: str | None = None
     response_provenance: str | None = None
-
-
-class LightCurveSample(SpectrumSample):
-    status: Literal["measured", "masked", "no_coverage", "upper_limit"]
-    plane_selector: str
-    passband_key: str | None = None
     upper_limit_ujy: FiniteRate | None = None
     limit_sigma: FiniteRate | None = None
     limit_confidence: FiniteRate | None = None
+
+
+class LightCurveSample(SpectrumSample):
+    """passband_key is null until an A21 passband group is stored; the detector
+    alone does not define a passband (wavelength varies across it)."""
+
+    plane_selector: str
+    passband_key: str | None = None
     flux_method: str | None = None
 
 
