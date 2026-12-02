@@ -8,7 +8,7 @@ or subtraction is disabled.
 **Owner:** taken over from Sainy on 2 Dec, with Task 16, so the
 differencing chain (14, 15, 16, 17) has one owner.
 **Code:** `workers/reduction/spherex_reduction/psf_matching.py`.
-**Tests:** `tests/test_psf_matching.py` (11, on constructed pairs).
+**Tests:** `tests/test_psf_matching.py` (14, on constructed pairs).
 
 ## Why matching is needed
 
@@ -29,8 +29,12 @@ training/held-out split.
    compatible and no kernel is applied. Otherwise a **pixel kernel** is
    fitted: every kernel value is free, found by linear least squares so
    that the sharper image convolved with it matches the broader one on the
-   training stars' 11 × 11 stamps (each stamp with its own background). It
-   is normalised to sum 1 (the flux scale is step 3's job). Its half-width
+   training stars' 11 × 11 stamps (each stamp with its own background). Each
+   star is weighted by 1 / its flux, so every star counts the same. (Weighting
+   pixels by 1 / their noise, as at first, let the faint wings set the kernel,
+   because a bright star's peak is its noisiest pixel; real star peaks came
+   out 12% too bright after matching, and a simulation with bright stars
+   shows 10.6%. Equal star weights give +1%.) It is normalised to sum 1 (the flux scale is step 3's job). Its half-width
    is 2σ of the Gaussian that would bridge the two FWHMs, at least 3 × 3.
    A Gaussian kernel, used until 2 Dec, cannot reproduce the blur bilinear
    resampling gives an undersampled star, nor a lopsided PSF.
@@ -58,15 +62,24 @@ training/held-out split.
    σ_m (pixels) is fitted on the training stars so that their median
    reduced χ² is 1 (0 when noise alone already gives that). It may not
    exceed **0.40 px**: sampling loss alone gives up to 0.20 px for
-   Gaussian stars of FWHM 1.2 px, and a genuine PSF mismatch (30% of every
-   star 1.8 px to the side) needs 0.75 px or more. Task 16 adds the same
-   term to the difference variance.
+   Gaussian stars of FWHM 1.2 px, and a genuine PSF mismatch (half the
+   stars 1 px off) needs 0.6 px or more.
+
+   The 7 × 7 box is mostly star wings, and a jitter adds little at a
+   star's peak, so a **profile error** is added too: (f × (kA′ − median))²,
+   a share f of the star's own brightness. f is fitted so that Z at the
+   training stars' peak pixels has a robust scatter (1.4826 × MAD) of 1, and
+   may not exceed **0.25**: sampling loss alone gives up to 0.09, the real
+   pairs 0.13–0.18. Task 16 adds both terms to the difference variance.
 5. **Gate.** Subtraction is allowed only when:
    - held-out stars leave at most **2%** of their flux (median), and
    - σ_m ≤ 0.40 px, and
+   - f ≤ 0.25, and
    - the held-out stars' median reduced χ² (noise plus model error) is at
      most **3** in every image quadrant with at least 5 held-out stars, so
      that one σ_m cannot hide a part of the image that is badly matched, and
+   - Z at the held-out stars' peak pixels scatters by at most **√3 ≈ 1.73**
+     (the same limit, for the peaks), and
    - stationary sources injected into both images cancel to within **2%**.
 
    Otherwise the reason is recorded (`too_few_stars`, `psf_fit_failed`,
@@ -80,11 +93,12 @@ training/held-out split.
 
 | Case | Result |
 | --- | --- |
-| Reference FWHM 2.0, target 2.6, k = 1.1, c = 0.05 | 5 × 5 kernel, equivalent σ 0.702 px (0.705 expected), k = 1.101, c = 0.050, held-out bias −0.02%, injection bias −0.23%, σ_m = 0: **open** |
+| Reference FWHM 2.0, target 2.6, k = 1.1, c = 0.05 | 5 × 5 kernel, equivalent σ 0.703 px (0.705 expected), k = 1.101, c = 0.050, held-out bias −0.01%, injection bias −0.22%, σ_m = f = 0: **open** |
 | Target sharper | kernel applied to the target: open |
 | FWHMs 2.2 and 2.25 | no kernel: open |
 | 30% of each star 1.8 px to the side | the kernel reaches it (its centroid moves about 0.5 px): open |
-| Stars FWHM 1.2, pixel-integrated, 0.22 px apart, target resampled back | σ_m between 0.05 and 0.40, held-out χ² ≈ 1: open |
+| Stars FWHM 1.2, pixel-integrated, 0.22 px apart, target resampled back | σ_m between 0.05 and 0.40, f above 0, held-out χ² ≈ 1, peak scatter within √3: open |
+| Same, with 15% of the stars 40× brighter and photon noise | matched peaks within 3% (10.6% too bright with noise-weighted kernel pixels) |
 | Same sampling in both | σ_m = 0: open |
 | Left half of the stars 1 px off | σ_m above 0.40: **closed**, `model_error_too_large` |
 | Left half 0.5 px off | open, but σ_m above 0.2: the cost shows, it is not hidden |
@@ -92,25 +106,30 @@ training/held-out split.
 
 **Real December M101 pairs** (DR1 l2b-v27, detector 2, A1 and A11 open):
 
-| Pair, box | Gaussian kernel, held-out χ² | Pixel kernel + model error |
-| --- | --- | --- |
-| 8 h, 300 px | 5.7: closed | σ_m 0.235, χ² 0.92, bias −0.5%: **open** |
-| 8 h, 400 px | 6.6: closed | σ_m 0.244, χ² 0.98, bias −1.0%: **open** |
-| 8 h, 600 px | 7.6: closed | σ_m 0.210, χ² 1.22, bias 0.1%: **open** |
-| 94 h, 400 px | 6.7, bias −2.3%: closed | σ_m 0.194, χ² 1.09, bias −1.0%: **open** |
-| 94 h, 300 px | too few stars | too few stars |
+| Pair, box | Gaussian kernel (until 2 Dec) | Now: σ_m, f, held-out χ² / peak scatter | Task 17 masked pixels |
+| --- | --- | --- | --- |
+| 8 h, 300 px | χ² 5.7: closed | 0.212 px, 0.133, 0.67 / 0.67: **open** | 0 |
+| 8 h, 400 px | χ² 6.6: closed | 0.210 px, 0.180, 0.77 / 0.58: **open** | 1 |
+| 8 h, 600 px | χ² 7.6: closed | 0.193 px, 0.165, 1.02 / 1.37: **open** | 2, both off stars |
+| 94 h, 400 px | χ² 6.7: closed | 0.280 px, 0.050, 1.05 / **2.22**: closed, `psf_residual_too_large` | – |
+| 94 h, 300 px | too few stars | too few stars | – |
+
+The 94 h pair at 400 px has about 20 training stars; its held-out peaks
+scatter beyond the limit, so it is refused rather than trusted. The first
+version of the model error (σ_m only, pixel-weighted kernel) opened it but
+left about 100 single masked pixels on star peaks in every real mask.
 
 A pixel kernel alone did not help on real data (χ² 4.8–13): the problem is
 sampling, not the kernel's shape. Resampling both images half-way did not
 help either (χ² 9.7–15). The 8 h pair is offset by a steady 0.22 px, which
-is too much to skip resampling and fail A11 instead. These real pairs now
-reach Tasks 15–17 (see the Task 16 and 17 findings).
+is too much to skip resampling and fail A11 instead. The 8 h pair now
+reaches Tasks 15–17 at every box (see the Task 16 and 17 findings).
 
 Sainy's independent runner (`scripts/validate_m101_difference.py`, Task 36
 release validation, merged in #33 before this change) recorded the 8 h pair
 at 400 px as refused by Task 14 with χ² 6.43. Run on this change, it gives
-Task 14 open (σ_m 0.239 px, held-out χ² 0.98) and Task 16 open (median Z
-0.066, scatter 0.96). At 200 px it still stops at A11 (too few stars). The
+Task 14 open (σ_m 0.209 px, f 0.179, held-out peak scatter 0.74) and Task
+16 open (median Z 0.002, scatter 0.96). At 200 px it still stops at A11 (too few stars). The
 Task 36 table predates this change.
 
 ## Limits and next steps
@@ -119,13 +138,14 @@ Task 36 table predates this change.
   check close the gate on gross problems; milder ones raise σ_m, which
   lowers the sensitivity near stars. Fitting per ePSF zone (epsf.py) would
   avoid that cost.
-- The model-error variance is largest at star edges and peaks, so a real
-  change on top of a bright star needs to be correspondingly brighter to be
-  significant.
-- On the real pairs, about 100 single pixels on star peaks (mostly
-  negative) still pass Task 17's 5σ threshold: the matched reference stays
-  slightly more peaked than the target. Their cause is a consistent shape
-  difference, which a variance cannot remove. They are not real changes;
-  Task 18 must not turn them into candidates.
+- **Sensitivity on stars.** The model-error variance is largest at star
+  edges and peaks. With f ≈ 0.15, a change sitting on a star's peak must be
+  about 0.75 × that peak's brightness to reach 5σ. Changes away from stars
+  are unaffected.
+- With few stars (the 94 h pair has about 20 training stars), f and the
+  peak check are noisy; such pairs are refused when held-out peaks scatter.
+- A forward model that fits each star with the ePSF at its own sub-pixel
+  position in both images, instead of resampling, would remove the sampling
+  loss at its source and recover sensitivity on stars.
 - Injection sites must avoid known stars; in very crowded fields fewer than
   five sites closes the gate (`injection_bias_too_large`).

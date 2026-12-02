@@ -31,7 +31,7 @@ sprinkling of ±4.5σ outliers leaves the Task 16 gate open but would flood a
 
 | Check | Result |
 | --- | --- |
-| Blank-sky tails | 229 pixels beyond 3σ (212 expected), 5 beyond 4σ (5.0) |
+| Blank-sky tails | 231 pixels beyond 3σ (212 expected), 5 beyond 4σ (5.0) |
 | New source | in the positive mask only |
 | Faded star | in the negative mask only |
 | Masked blank pixels | 0 (Gaussian expectation about 0.05) |
@@ -45,26 +45,24 @@ sources in 3 × 3 box averages above 5σ.
 
 ## Results (real December M101 pairs)
 
-The first real pairs to reach Task 17 (Task 14 and 16 findings) pass the
-tail check, and masking at 5σ gives:
+The 8 h revisit pair passes Tasks 14 and 16 (their findings) and its
+blank-sky tails pass. Masking at 5σ gives:
 
-| Pair, box | Positive pixels | Negative pixels | Where |
+| Box | Positive pixels | Negative pixels | Where |
 | --- | ---: | ---: | --- |
-| 8 h, 300 px | 2 | 26 | |
-| 8 h, 400 px | 5 | 21 | |
-| 8 h, 600 px | 12 | 102 | every one a single pixel; 101 of the 102 negative and 11 of the 12 positive on a star (reference > 10σ) |
-| 94 h, 400 px | 11 | 96 | every one a single pixel; 95 of 96 negative and 10 of 11 positive on a star |
+| 300 px | 0 | 0 | |
+| 400 px | 1 | 0 | |
+| 600 px | 1 | 1 | single pixels on blank sky (Z +5.6 and −9.1); the +5.6 sits where the reference reads −6σ, likely a bad pixel or cosmic ray in the reference |
 
-These are not real changes. They are star peaks where the matched reference
-stays slightly more peaked than the target (Task 14 findings, Limits): a
-consistent shape difference that the variance cannot absorb. No masked
-group is larger than one pixel, and only one pixel of each sign per pair
-sits off a star.
+Before Task 14's profile error and star-weighted kernel, the same pair
+gave about 100 single masked pixels on star peaks (the matched reference
+was 12% too peaked). None remain.
 
 ## Limits
 
-- On real pairs the mask holds about 100 single star-peak pixels (above).
-  Task 18 must reject single pixels on known stars, or Task 14 must remove
-  the peak mismatch, before candidates come from real data.
+- Single-pixel artefacts (cosmic rays, bad pixels) still pass at 5σ;
+  Task 18 groups masked pixels and must reject lone pixels.
+- On stars the threshold is effectively higher: Task 14's profile error
+  makes a change on a star's peak need about 0.75 × the peak to reach 5σ.
 - Pixels are tested one at a time. Correlated noise from the matching
   kernel makes neighbouring pixels cross together; Task 18 groups them.

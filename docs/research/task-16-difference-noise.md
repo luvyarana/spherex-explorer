@@ -13,9 +13,9 @@ on blank sky before any significance is released.
    error, where A′ and B′ are the matched inputs from Task 14 (a smoothed
    input's variance was already convolved with the squared kernel), σ_k is
    the flux-scale uncertainty, and the model error is Task 14's position
-   jitter σ_m: σ_m² |∇(kA′)|² + σ_m⁴ [(tr H)²/4 + ‖H‖²/2]. It accounts for
-   the sub-pixel sampling difference that no kernel removes from
-   undersampled stars. Only light above the sky carries k's error: c is fitted
+   jitter σ_m and profile error f: σ_m² |∇(kA′)|² + σ_m⁴ [(tr H)²/4 + ‖H‖²/2]
+   + (f (kA′ − median))². It accounts for the sub-pixel sampling difference
+   that no kernel removes from undersampled stars, at star edges and peaks. Only light above the sky carries k's error: c is fitted
    after k as the median of B′ − kA′, so the sky level cancels. Counting the
    sky would, on a DR1 frame with sky 0.40 MJy/sr and σ_k = 3%, overstate
    the noise enough to shrink blank-sky Z to 0.93. The error of the
@@ -52,10 +52,10 @@ k = 1.1, c = 0.05, known noise):
 
 | Check | Result |
 | --- | --- |
-| Blank pixels | 78,635 |
-| Median Z / robust scatter | −0.004 / 0.984: **open** |
+| Blank pixels | 78,657 |
+| Median Z / robust scatter | −0.004 / 0.983: **open** |
 | New source | Z = 34 |
-| Aperture-sum scatter | 1.21 over 200 apertures (pixels 0.98): the kernel's correlated noise |
+| Aperture-sum scatter | 1.35 over 200 apertures (pixels 0.98): the kernel's correlated noise |
 | Matched variances understated ×0.4 | refused, `scatter_out_of_range` |
 | A 0.3σ background left in D | refused, `offset_too_large` |
 | Only a 20 × 20 px corner valid | refused, `too_little_blank_sky` |
@@ -63,14 +63,16 @@ k = 1.1, c = 0.05, known noise):
 
 **Real data: the first SPHEREx difference that qualifies (2 Dec).** The
 December M101 revisits (DR1 l2b-v27, detector 2), after Task 14's pixel
-kernel and model-error term:
+kernel and model-error terms:
 
-| Pair, box | σ_m (Task 14) | Blank pixels | Median Z / robust scatter |
+| Pair, box | σ_m, f (Task 14) | Blank pixels | Median Z / robust scatter |
 | --- | --- | --- | --- |
-| 8 h, 300 px | 0.235 px | 10,867 | 0.070 / 0.969: **open** |
-| 8 h, 400 px | 0.244 px | 39,385 | 0.054 / 0.961: **open** |
-| 8 h, 600 px | 0.210 px | 76,990 | −0.015 / 0.966: **open** |
-| 94 h, 400 px | 0.194 px | 27,745 | 0.064 / 0.986: **open** |
+| 8 h, 300 px | 0.212 px, 0.133 | 8,744 | 0.043 / 0.952: **open** |
+| 8 h, 400 px | 0.210 px, 0.180 | 36,291 | 0.030 / 0.962: **open** |
+| 8 h, 600 px | 0.193 px, 0.165 | 65,234 | −0.044 / 0.964: **open** |
+
+The 94 h pair at 400 px is now refused by Task 14 (its held-out star peaks
+scatter too much), so it no longer reaches Task 16.
 
 How it got here: the May/December pairs fail A1 (opposite wavelength
 maps), the earlier DR1 pair `0346_4`/`0584_2` either fails A1 or has too
