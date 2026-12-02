@@ -262,3 +262,27 @@ Task 22 compares the fitted speed minus three times the largest
 principal-axis rate uncertainty with this ceiling by default. The result
 is a review flag for rate compatibility. Callers may override the
 provisional ceiling.
+
+## Provisional A20 passband-compatibility limits (agreed with Sainy)
+
+Two measurements are compared quantitatively, and light-curve epochs are
+grouped automatically (A21), only when their bandpasses
+[λ − Δλ/2, λ + Δλ/2] overlap by at least **80% of the narrower one** and
+their bandwidths differ by at most **10% of the narrower one**
+(`spectral_comparison.MIN_OVERLAP_FRACTION`, `MAX_BANDWIDTH_DIFFERENCE`).
+A source with spectral slope α changes by about |α|·Δλ/λ between the two
+wavelengths: up to about 1% at the overlap limit for |α| ≤ 2, which can
+exceed the flux error of a bright star. Recheck both limits once a
+passband-compatible real pair of measured epochs exists
+(`docs/research/task-a20-spectral-comparison.md`).
+
+## Provisional A1 usable-share limit (agreed with Sainy)
+
+Differencing is allowed only when at least **50%** of the sampled shared
+area is usable in both images under the task 9 policy
+(`suitability.MIN_USABLE_FRACTION`). Below it the gate refuses with
+`too_few_usable_pixels`. Direct tracking does not use this limit: it needs
+calibrated units, FLAGS, VARIANCE, a celestial WCS, shared sky and distinct
+times, and no matching detector, calibration, passband or PSF. PSF matching
+is checked when a job runs (Task 14), where a failed match refuses the
+difference (`docs/research/task-a1-suitability.md`).

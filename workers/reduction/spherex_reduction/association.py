@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from itertools import combinations
 
 import numpy as np
+from astropy.time import Time
 from scipy.spatial import cKDTree
 
 from .epoch_detections import ARCSEC_PER_RAD, EpochDetection, east_north_frame
@@ -116,24 +117,81 @@ def chi_square(offset: np.ndarray, cov: np.ndarray) -> float:
     return float(offset @ np.linalg.solve(cov, offset))
 
 
-def fit_constant_velocity(plane: TangentPlane, members: list[EpochDetection], t0: EpochDetection):
-    """Weighted least squares for p(t) = p0 + v t; returns p0, v, covariance of (p0, v)."""
-    a_rows, b_rows, w_blocks = [], [], []
+AU_KM = 1.495978707e8
+#: prior on the inverse distance w (1/AU), centred on 0: an object is most likely
+#: beyond ~1 AU. It lets a two-member fit widen its prediction by the plausible
+#: parallax instead of ignoring it; three or more members then fix w from the data.
+#: Provisional (main belt and beyond); near-Earth objects need a wider prior.
+INVERSE_DISTANCE_PRIOR_SIGMA = 1.0
+
+
+def parallax_shift(plane: TangentPlane, observer_km) -> np.ndarray:
+    """Apparent (east, north) shift in arcsec, per 1/AU of inverse distance, seen
+    from ``observer_km`` (geocentric) instead of the Earth's centre. Zero if unknown."""
+    if observer_km is None:
+        return np.zeros(2)
+    r = np.asarray(observer_km, dtype=float) / AU_KM
+    return -np.array([r @ plane.east, r @ plane.north]) * ARCSEC_PER_RAD
+
+
+@dataclass(frozen=True)
+class TrackFit:
+    """p(t) = p0 + v t + w * parallax_shift(observer), in a tangent plane.
+
+    ``w`` is the inverse distance in 1/AU. SPHEREx moves ~1,900 km in 4 minutes,
+    which shifts a main-belt object by ~1 arcsec, so exposures from one orbit do
+    not lie on a straight line. ``w`` is fitted when the observer positions are known.
+    """
+
+    plane: TangentPlane
+    t0: Time
+    params: np.ndarray  # p0 (2), v (2) [, w]
+    cov: np.ndarray
+
+    @property
+    def p0(self) -> np.ndarray:
+        return self.params[:2]
+
+    @property
+    def v(self) -> np.ndarray:
+        return self.params[2:4]
+
+    @property
+    def inverse_distance_au(self) -> float | None:
+        return float(self.params[4]) if self.params.size == 5 else None
+
+    def rows(self, hours: float, observer_km=None) -> np.ndarray:
+        a = np.array([[1, 0, hours, 0], [0, 1, 0, hours]], dtype=float)
+        if self.params.size == 5:
+            a = np.hstack([a, parallax_shift(self.plane, observer_km)[:, None]])
+        return a
+
+    def predict(self, t: Time, observer_km=None) -> tuple[np.ndarray, np.ndarray]:
+        a = self.rows((t - self.t0).to_value("hour"), observer_km)
+        return a @ self.params, a @ self.cov @ a.T
+
+    def residual(self, d: EpochDetection) -> np.ndarray:
+        return self.plane.xy(d) - self.predict(d.observation_time, d.observer_km)[0]
+
+
+def fit_track(plane: TangentPlane, members: list[EpochDetection], t0: EpochDetection) -> TrackFit:
+    """Weighted least squares. When every member carries the observer position the
+    inverse distance is fitted too, with a Gaussian prior (INVERSE_DISTANCE_PRIOR_SIGMA)."""
+    with_parallax = all(d.observer_km is not None for d in members)
+    size = 5 if with_parallax else 4
+    normal, rhs = np.zeros((size, size)), np.zeros(size)
     for d in members:
         t = hours_between(d, t0)
-        a_rows.append(np.array([[1, 0, t, 0], [0, 1, 0, t]], dtype=float))
-        b_rows.append(plane.xy(d))
-        w_blocks.append(np.linalg.inv(d.sky_covariance_arcsec2))
-    normal = sum(a.T @ w @ a for a, w in zip(a_rows, w_blocks, strict=True))
-    rhs = sum(a.T @ w @ b for a, w, b in zip(a_rows, w_blocks, b_rows, strict=True))
-    params_cov = np.linalg.inv(normal)
-    params = params_cov @ rhs
-    return params[:2], params[2:], params_cov
-
-
-def _predict(params, params_cov, t: float) -> tuple[np.ndarray, np.ndarray]:
-    a = np.array([[1, 0, t, 0], [0, 1, 0, t]], dtype=float)
-    return a @ np.concatenate(params), a @ params_cov @ a.T
+        a = np.array([[1, 0, t, 0], [0, 1, 0, t]], dtype=float)
+        if with_parallax:
+            a = np.hstack([a, parallax_shift(plane, d.observer_km)[:, None]])
+        w = np.linalg.inv(d.sky_covariance_arcsec2)
+        normal += a.T @ w @ a
+        rhs += a.T @ w @ plane.xy(d)
+    if with_parallax:
+        normal[4, 4] += INVERSE_DISTANCE_PRIOR_SIGMA**-2  # the prior stands in for a 5th datum
+    cov = np.linalg.inv(normal)
+    return TrackFit(plane, t0.observation_time, cov @ rhs, cov)
 
 
 def _offset_chi2(a: EpochDetection, b: EpochDetection) -> tuple[np.ndarray, float]:
@@ -231,9 +289,9 @@ def _extend(a, b, epochs, order, times, rates: RateWindow) -> TrackCandidate | N
     for epoch in order:
         if epoch in (a.archive_id, b.archive_id):
             continue
-        p0, v, params_cov = fit_constant_velocity(plane, members, a)
-        t = hours_between(times[epoch], a)
-        predicted, predicted_cov = _predict((p0, v), params_cov, t)
+        fit = fit_track(plane, members, a)
+        at = times[epoch]
+        predicted, predicted_cov = fit.predict(at.observation_time, at.observer_km)
         scored = []
         for d in epochs[epoch]:
             chi2 = chi_square(plane.xy(d) - predicted, d.sky_covariance_arcsec2 + predicted_cov)
@@ -247,18 +305,18 @@ def _extend(a, b, epochs, order, times, rates: RateWindow) -> TrackCandidate | N
         alternatives[epoch] = tuple(s[1] for s in scored[1:])
 
     members.sort(key=lambda d: (d.observation_time.mjd, d.archive_id))
-    p0, v, _ = fit_constant_velocity(plane, members, a)
+    fit = fit_track(plane, members, a)
+    v = fit.v
     rate = float(np.hypot(*v))
     if not rates.allows(rate):
         return None
     scored_members = []
     total = 0.0
     for d in members:
-        model = p0 + v * hours_between(d, a)
-        chi2 = chi_square(plane.xy(d) - model, d.sky_covariance_arcsec2)
+        chi2 = chi_square(fit.residual(d), d.sky_covariance_arcsec2)
         scored_members.append(Member(d, chi2))
         total += chi2
-    dof = 2 * len(members) - 4
+    dof = 2 * len(members) - 4  # the inverse-distance prior balances its own parameter
     angle = float(np.degrees(np.arctan2(v[0], v[1])) % 360)  # east of north
     return TrackCandidate(
         tuple(scored_members), rate, angle, total, dof, tuple(missing),

@@ -77,8 +77,6 @@ def spectral_sample(
         x, y = (float(v) for v in sky_to_pixel(celestial_wcs(header), position))
         on_image = np.isfinite(x) and np.isfinite(y)
         on_image = on_image and -0.5 <= x <= shape[1] - 0.5 and -0.5 <= y <= shape[0] - 0.5
-        wave_wcs = spectral_wcs(hdus, header)
-        local = wavelength_at(wave_wcs, x, y) if (wave_wcs is not None and on_image) else None
     archive_id = archive_id or path.name.removesuffix(".fits")
     time = observation_midpoint(header).utc
     try:
@@ -89,6 +87,11 @@ def spectral_sample(
         if error.reason is ApertureReason.INVALID_INPUT:
             raise
         status = "masked" if error.reason is ApertureReason.MASKED else "no_coverage"
+        local = None
+        if on_image:  # unmeasured, but its wavelength is still known
+            with fits.open(path, lazy_load_hdus=True) as hdus:
+                wave_wcs = spectral_wcs(hdus, header)
+                local = None if wave_wcs is None else wavelength_at(wave_wcs, x, y)
         return SpectralSample(
             archive_id, time,
             x if on_image else None, y if on_image else None,
@@ -101,9 +104,9 @@ def spectral_sample(
         if m.corrected_flux_ujy is not None
         else m.independent_pixel_uncertainty_ujy
     )
+    # photometry already looked up the wavelength at this pixel (wcs.wavelength_at)
     return SpectralSample(
-        archive_id, time, x, y,
-        *(local if local is not None else (None, None)),
+        archive_id, time, x, y, m.wavelength_um, m.bandwidth_um,
         flux, error, "measured",
     )  # fmt: skip
 
