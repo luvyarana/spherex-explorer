@@ -453,6 +453,12 @@ def test_http_to_worker_ingest_workflow(monkeypatch, tmp_path):
                     "INSERT INTO spectral_band (band_name, wavelength_min_um, wavelength_max_um) "
                     "VALUES ('D2', 1.0, 2.0)"
                 )
+            # the worker claims any queued ingest job: retire ones left by other tests
+            await db.execute(
+                "UPDATE comparison_job SET status = 'failed', reason_code = 'TEST_ISOLATION', "
+                "lease_token = NULL, lease_expires_at = NULL "
+                "WHERE job_type = 'ingest' AND status IN ('queued', 'retrying', 'running')"
+            )
         finally:
             await db.close()
 
