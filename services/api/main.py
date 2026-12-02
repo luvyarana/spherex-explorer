@@ -10,6 +10,8 @@ from fastapi.responses import JSONResponse
 
 from services.api.contracts import (
     AcceptedJob,
+    CandidatePage,
+    CandidateQuery,
     ComparisonRequest,
     IngestRequest,
     JobStatus,
@@ -19,6 +21,7 @@ from services.api.contracts import (
     RunProvenance,
     SourcePage,
     SourceQuery,
+    TrackDetail,
 )
 
 COMPONENTS = ("postgresql", "redis", "worker")
@@ -71,6 +74,14 @@ class ProvenanceService(Protocol):
     async def get_provenance(self, run_id: UUID, authorization: str | None) -> RunProvenance: ...
 
 
+class CandidateReadService(Protocol):
+    """Return candidate and track data visible to the caller."""
+
+    async def search(self, query: CandidateQuery, authorization: str | None) -> CandidatePage: ...
+
+    async def get_track(self, track_id: UUID, authorization: str | None) -> TrackDetail | None: ...
+
+
 def create_app(
     probes: Mapping[str, Probe] | None = None,
     *,
@@ -79,6 +90,7 @@ def create_app(
     source_search: SourceSearchService | None = None,
     observation_search: ObservationSearchService | None = None,
     provenance: ProvenanceService | None = None,
+    candidates: CandidateReadService | None = None,
 ) -> FastAPI:
     """Build an API; probes verify connectivity and a recent worker heartbeat."""
     checks = dict(probes or {})
@@ -170,6 +182,29 @@ def create_app(
         if provenance is None:
             raise HTTPException(503, detail={"code": "PROVENANCE_SERVICE_UNAVAILABLE"})
         return await provenance.get_provenance(run_id, authorization)
+
+    @app.get("/v1/candidates", response_model=CandidatePage)
+    async def search_candidates(
+        query: Annotated[CandidateQuery, Query()],
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> CandidatePage:
+        if candidates is None:
+            raise HTTPException(503, detail={"code": "CANDIDATE_SERVICE_UNAVAILABLE"})
+        return await candidates.search(query, authorization)
+
+    @app.get("/v1/tracks/{track_id}", response_model=TrackDetail)
+    async def read_track(
+        track_id: UUID,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> TrackDetail:
+        if candidates is None:
+            raise HTTPException(503, detail={"code": "CANDIDATE_SERVICE_UNAVAILABLE"})
+        track = await candidates.get_track(track_id, authorization)
+        if track is None:
+            raise HTTPException(404, detail={"code": "TRACK_NOT_FOUND"})
+        if track.track_id != track_id:
+            raise HTTPException(500, detail={"code": "TRACK_ID_MISMATCH"})
+        return track
 
     @app.get("/health", tags=["Health"], deprecated=True)
     async def health_check() -> dict:

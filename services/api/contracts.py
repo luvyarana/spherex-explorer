@@ -120,17 +120,20 @@ class SourcePage(Contract):
     next_offset: int | None = Field(default=None, ge=0)
 
 
-class ObservationQuery(SkyPageQuery):
+class TimedSkyPageQuery(SkyPageQuery):
     start: AwareDatetime | None = None
     end: AwareDatetime | None = None
-    band: str | None = Field(default=None, min_length=1, max_length=64)
-    product: str | None = Field(default=None, min_length=1, max_length=64)
 
     @model_validator(mode="after")
     def validate_time_range(self):
         if self.start is not None and self.end is not None and self.start >= self.end:
             raise ValueError("Start must precede end.")
         return self
+
+
+class ObservationQuery(TimedSkyPageQuery):
+    band: str | None = Field(default=None, min_length=1, max_length=64)
+    product: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class ObservationSummary(Contract):
@@ -158,3 +161,41 @@ class ProvenanceInput(Contract):
 class RunProvenance(Contract):
     run_id: UUID
     inputs: list[ProvenanceInput]
+
+
+class CandidateQuery(TimedSkyPageQuery):
+    job_id: UUID | None = None
+    flag: str | None = Field(default=None, min_length=1, max_length=64)
+    review_state: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class CandidateSummary(Contract):
+    track_id: UUID
+    position: SkyPosition
+    review_state: str
+    provisional: bool
+    flags: list[str] = Field(default_factory=list)
+
+
+class CandidatePage(Contract):
+    candidates: list[CandidateSummary]
+    next_offset: int | None = Field(default=None, ge=0)
+
+
+class TrackEpoch(Contract):
+    observation_id: UUID
+    midpoint: AwareDatetime
+    position: SkyPosition | None = None
+    alternatives: list[SkyPosition] = Field(default_factory=list)
+
+
+FiniteRate = Annotated[float, Field(allow_inf_nan=False)]
+
+
+class TrackDetail(CandidateSummary):
+    epochs: list[TrackEpoch]
+    east_rate_arcsec_per_hour: FiniteRate | None = None
+    north_rate_arcsec_per_hour: FiniteRate | None = None
+    rate_covariance: tuple[tuple[FiniteRate, FiniteRate], tuple[FiniteRate, FiniteRate]] | None = (
+        None
+    )

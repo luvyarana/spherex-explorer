@@ -95,3 +95,10 @@ archive ID and SHA-256. Pass `PostgresProvenance(db, authorize)` as
 `provenance`. The callback must authorize the run and its input metadata.
 The adapter returns 404 for a missing run and 409 when immutable input
 provenance is unavailable, including runs with no recorded input links.
+
+`GET /v1/candidates` accepts job UUID, sky cone, time range, flag, review
+state and pagination filters. `GET /v1/tracks/{track_id}` returns track
+epochs and alternatives, provisional status, motion rates and covariance
+when available. The injected `candidates` service applies visibility and
+filtering. A missing or concealed track returns 404. Production data
+wiring and track spectra and light curves are pending.
