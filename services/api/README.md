@@ -56,3 +56,9 @@ query, the policy must also authorize disclosure of the source's link to
 the requested observation. The adapter orders by public UUID and reads
 one extra row to decide whether to return a next offset. The production
 visibility policy still needs to be supplied at application startup.
+
+`POST /v1/observations/ingest` accepts an `archive_url` for an IRSA SPHEREx
+Level 2 FITS product. It uses the downloader's product URL validation,
+then delegates to the submission service. The service authorizes and
+commits the ingest job before the route returns 202. Downloading belongs
+to the worker.

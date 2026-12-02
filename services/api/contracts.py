@@ -3,7 +3,9 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from spherex_reduction.archive import archive_product_identity
 
 FiniteRA = Annotated[float, Field(ge=0, lt=360, allow_inf_nan=False)]
 FiniteDec = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
@@ -59,6 +61,16 @@ class MeasurementRequest(Contract):
         if orders != list(range(1, len(self.inputs) + 1)) or len(set(ids)) != len(ids):
             raise ValueError("Inputs must be distinct and ordered consecutively from 1.")
         return self
+
+
+class IngestRequest(Contract):
+    archive_url: str = Field(max_length=2048)
+
+    @field_validator("archive_url")
+    @classmethod
+    def validate_product(cls, value: str) -> str:
+        archive_product_identity(value)
+        return value
 
 
 class AcceptedJob(Contract):

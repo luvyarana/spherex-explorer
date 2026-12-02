@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from services.api.contracts import (
     AcceptedJob,
     ComparisonRequest,
+    IngestRequest,
     JobStatus,
     MeasurementRequest,
     SourcePage,
@@ -32,7 +33,7 @@ class SubmissionService(Protocol):
     async def submit(
         self,
         kind: str,
-        payload: ComparisonRequest | MeasurementRequest,
+        payload: ComparisonRequest | IngestRequest | MeasurementRequest,
         authorization: str | None,
     ) -> UUID: ...
 
@@ -71,6 +72,13 @@ def create_app(
             raise HTTPException(503, detail={"code": "SUBMISSION_UNAVAILABLE"})
         job_id = await submissions.submit(kind, payload, authorization)
         return AcceptedJob(job_id=job_id, status_url=f"/v1/jobs/{job_id}")
+
+    @app.post("/v1/observations/ingest", status_code=202, response_model=AcceptedJob)
+    async def ingest_observation(
+        payload: IngestRequest,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> AcceptedJob:
+        return await submit("ingest", payload, authorization)
 
     @app.post("/v1/comparisons", status_code=202, response_model=AcceptedJob)
     async def comparison(
