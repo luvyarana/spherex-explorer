@@ -73,13 +73,16 @@ function SkyMap({ observations, selected, onSelect, searchCentre }) {
       aria-label="Observation centers on an ICRS sky map. Use the results list to select by keyboard."
       onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect()
-        const x = ((event.clientX - rect.left) * 800) / rect.width
-        const y = ((event.clientY - rect.top) * 400) / rect.height
+        const x = event.clientX - rect.left
+        const y = event.clientY - rect.top
         let nearest
         let distance = 14
         for (const point of points) {
-          const dx = Math.abs(point.x - x)
-          const separation = Math.hypot(Math.min(dx, 800 - dx), point.y - y)
+          const dx = Math.abs((point.x * rect.width) / 800 - x)
+          const separation = Math.hypot(
+            Math.min(dx, rect.width - dx),
+            (point.y * rect.height) / 400 - y,
+          )
           if (separation < distance) {
             nearest = point
             distance = separation
