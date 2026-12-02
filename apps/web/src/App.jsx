@@ -170,7 +170,8 @@ export default function App() {
     const controller = new AbortController()
     pending.current = controller
     setLoading(true)
-    setStatus('Searching…')
+    const more = query.has('offset')
+    setStatus(more ? 'Loading more observations…' : 'Searching…')
     try {
       const response = await fetch(`/v1/observations?${query}`, {
         signal: controller.signal,
@@ -200,8 +201,13 @@ export default function App() {
           : 'No observations found.',
       )
     } catch {
-      if (!controller.signal.aborted)
-        setStatus('Observation search is unavailable. Try again.')
+      if (!controller.signal.aborted) {
+        setStatus(
+          more
+            ? 'Could not load the next page. Select Load more observations to retry.'
+            : 'Observation search is unavailable. Try again.',
+        )
+      }
     } finally {
       if (!controller.signal.aborted) setLoading(false)
     }
