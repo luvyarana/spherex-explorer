@@ -82,3 +82,10 @@ service applies visibility, region and time filters before pagination.
 Results include public UUIDs, archive IDs, observation midpoints, sky
 centres and reported capabilities. The route returns 503 until that
 service is configured.
+
+Pass `PostgresObservationSearch(db, scope)` as `observation_search` with
+schema v2.2. The scope returns visible observation UUIDs and their
+capabilities. Time filtering includes the start and excludes the end.
+Region filtering uses bounding caps, so some returned footprints may miss
+the cone. Observations without spherical footprints are excluded from
+region searches. Pagination orders by exposure midpoint and public UUID.
