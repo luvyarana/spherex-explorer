@@ -121,3 +121,12 @@ connection. It returns the verified reviewer identity, returns `None` for
 a concealed or missing track, or raises an HTTP authentication error.
 The write appends the review and sets the track state to accepted, rejected
 or under review in one transaction.
+
+For a review deployment, `create_review_app(pool.acquire, grants)` wires
+the PostgreSQL adapter to bearer credential verification. Supply SHA-256
+digests of independently generated high-entropy tokens, mapped to
+`ReviewerGrant` records with verified identities and allowed track UUIDs.
+Load the grants from deployment configuration and serve behind HTTPS.
+Replace the configuration and restart to revoke a token. The factory
+configures the review endpoint and leaves other services to their own
+application wiring.
