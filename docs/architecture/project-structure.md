@@ -21,7 +21,8 @@ The frontend will communicate with the API over HTTP. The API will coordinate
 comparison jobs and persist their results using the
 [database schema](../database/README.md). Scientific processing belongs in
 `workers/reduction/` so it can be tested independently of the API and database.
-The SQL schema is implemented. ORM models and migrations are planned.
+The SQL schema is implemented, and schema changes stay as versioned SQL files
+([Classical V1 decisions](v1-decisions.md), D1).
 
 ## Data and Checks
 
