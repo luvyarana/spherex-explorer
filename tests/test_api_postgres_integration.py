@@ -565,11 +565,11 @@ SUBMIT_TOKEN = "Bearer submit-fixture"
 SUBMIT_T0 = datetime(2025, 7, 30, 21, 8, tzinfo=UTC)
 
 
-def _with_db(dsn, work, *args):
+def _with_db(dsn, work, *args, **kwargs):
     async def main():
         db = await asyncpg.connect(dsn)
         try:
-            return await work(db, *args)
+            return await work(db, *args, **kwargs)
         finally:
             await db.close()
 
@@ -740,3 +740,93 @@ def test_a_request_of_the_wrong_kind_is_a_programming_error():
     service = PostgresJobSubmission(lambda: None, None)
     with pytest.raises(TypeError, match="'ingest' job"):
         asyncio.run(service.submit("ingest", object(), SUBMIT_TOKEN))
+
+
+def test_comparison_inputs_need_distinct_times_footprints_and_shared_sky():
+    dsn = _require_db_url()
+    hours = [0, 0, 81, 85, 90]  # the reference and its twin share a midpoint
+    ras = [210.80, 210.85, 210.90, 215.0, 210.82]
+    rows = [
+        _with_db(dsn, _submission_observation, SUBMIT_T0 + timedelta(hours=h), ra, footprint=i != 4)
+        for i, (h, ra) in enumerate(zip(hours, ras, strict=True))
+    ]
+    ref, twin, near, far, bare = rows
+    cases = [
+        ((ref, twin), "INPUTS_SAME_EPOCH", [ref, twin]),
+        ((ref, bare), "FOOTPRINT_UNAVAILABLE", [bare]),
+        ((ref, near, far), "INPUTS_NO_SHARED_SKY", [far]),  # 2.4 degrees from the reference
+    ]
+    count = "SELECT count(*) FROM comparison_job"
+    try:
+        before = _with_db(dsn, lambda db: db.fetchval(count))
+        with TestClient(create_app(submissions=_submission_service(dsn))) as client:
+            for inputs, code, named in cases:
+                body = {"inputs": _inputs(*inputs), "algorithm_profile": "validated-v1"}
+                response = client.post(
+                    "/v1/comparisons", json=body, headers={"Authorization": SUBMIT_TOKEN}
+                )
+                assert response.status_code == 409, code
+                assert response.json()["detail"] == {
+                    "code": code,
+                    "observation_ids": [str(row["public_id"]) for row in named],
+                }
+        assert _with_db(dsn, lambda db: db.fetchval(count)) == before
+    finally:
+        _with_db(dsn, _cleanup_submissions, rows, [])
+
+
+async def _measurement_targets(db):
+    source = await db.fetchrow(
+        "INSERT INTO source (ra_deg, dec_deg) VALUES (210.81, 54.31) RETURNING source_id, public_id"
+    )
+    fitted = await db.fetchrow(
+        "INSERT INTO candidate_track (estimated_motion_ra, estimated_motion_dec, "
+        "motion_sigma_ra, motion_sigma_dec) VALUES (22.5, 5.9, 0.1, 0.1) "
+        "RETURNING track_id, public_id"
+    )
+    unfitted = await db.fetchrow(
+        "INSERT INTO candidate_track DEFAULT VALUES RETURNING track_id, public_id"
+    )
+    return source, fitted, unfitted
+
+
+async def _drop_measurement_targets(db, source, tracks):
+    await db.execute("DELETE FROM source WHERE source_id = $1", source["source_id"])
+    await db.execute(
+        "DELETE FROM candidate_track WHERE track_id = ANY($1::bigint[])",
+        [track["track_id"] for track in tracks],
+    )
+
+
+def test_measurement_targets_must_exist_and_a_track_needs_a_motion_fit():
+    dsn = _require_db_url()
+    observation = _with_db(dsn, _submission_observation, SUBMIT_T0, 210.80)
+    source, fitted, unfitted = _with_db(dsn, _measurement_targets)
+    jobs = []
+    try:
+        with TestClient(create_app(submissions=_submission_service(dsn))) as client:
+
+            def post(**target):
+                body = {"inputs": _inputs(observation), "aperture_radius_pix": 2.0, **target}
+                return client.post(
+                    "/v1/measurements", json=body, headers={"Authorization": SUBMIT_TOKEN}
+                )
+
+            refused = [
+                (post(source_id=str(uuid4())), "TARGET_NOT_AVAILABLE"),
+                (post(track_id=str(uuid4())), "TARGET_NOT_AVAILABLE"),
+                (post(track_id=str(unfitted["public_id"])), "TRACK_NOT_ELIGIBLE"),
+            ]
+            for response, code in refused:
+                assert response.status_code == 409
+                assert response.json()["detail"] == {"code": code}
+            for target in (
+                {"source_id": str(source["public_id"])},
+                {"track_id": str(fitted["public_id"])},
+            ):
+                response = post(**target)
+                assert response.status_code == 202
+                jobs.append(response.json()["job_id"])
+    finally:
+        _with_db(dsn, _cleanup_submissions, [observation], jobs)
+        _with_db(dsn, _drop_measurement_targets, source, [fitted, unfitted])
