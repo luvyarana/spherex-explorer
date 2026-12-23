@@ -11,7 +11,7 @@ import asyncio
 import hashlib
 import os
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -24,6 +24,7 @@ from services.api.candidate_store import PostgresCandidateRead
 from services.api.contracts import IngestRequest
 from services.api.ingest_store import PostgresIngestSubmission, enqueue_ingest
 from services.api.job_status import PostgresJobStatus
+from services.api.job_submission import PostgresJobSubmission
 from services.api.main import create_app
 from services.api.observation_search import PostgresObservationSearch
 from services.api.provenance import PostgresProvenance
@@ -556,3 +557,186 @@ def test_http_to_worker_ingest_workflow(monkeypatch, tmp_path):
                 await db.close()
 
         asyncio.run(cleanup_wf())
+
+
+# A25: comparison and measurement submissions ---------------------------------
+
+SUBMIT_TOKEN = "Bearer submit-fixture"
+SUBMIT_T0 = datetime(2025, 7, 30, 21, 8, tzinfo=UTC)
+
+
+def _with_db(dsn, work, *args):
+    async def main():
+        db = await asyncpg.connect(dsn)
+        try:
+            return await work(db, *args)
+        finally:
+            await db.close()
+
+    return asyncio.run(main())
+
+
+async def _submission_observation(db, when, ra, dec=54.3, *, footprint=True):
+    """A D2 observation; its footprint is a 0.2-degree square inside a 0.15-degree cap."""
+    band_id = await db.fetchval("SELECT band_id FROM spectral_band WHERE band_name = 'D2'")
+    if band_id is None:
+        band_id = await db.fetchval(
+            "INSERT INTO spectral_band (band_name, wavelength_min_um, wavelength_max_um) "
+            "VALUES ('D2', 1.0, 2.0) RETURNING band_id"
+        )
+    tag = uuid4().hex
+    row = await db.fetchrow(
+        """
+        INSERT INTO observation (
+            archive_id, band_id, observation_time, ra_center_deg, dec_center_deg,
+            data_product, fits_uri, data_release, sha256
+        )
+        VALUES ($1, $2, $3, $4, $5, 'spectral_image', $6, 'dr1', $7)
+        RETURNING observation_id, public_id
+        """,
+        f"level2_{tag}", band_id, when, ra, dec, f"/tmp/level2_{tag}.fits",
+        hashlib.sha256(tag.encode()).hexdigest(),
+    )  # fmt: skip
+    if footprint:
+        await db.execute(
+            """
+            INSERT INTO spatial_footprint (
+                observation_id, vertex_ra_deg, vertex_dec_deg,
+                centre_x, centre_y, centre_z, cap_radius_deg, samples_per_edge
+            )
+            VALUES (
+                $1, ARRAY[$2 - 0.1, $2 + 0.1, $2 + 0.1, $2 - 0.1]::double precision[],
+                ARRAY[$3 - 0.1, $3 - 0.1, $3 + 0.1, $3 + 0.1]::double precision[],
+                cos(radians($3)) * cos(radians($2)), cos(radians($3)) * sin(radians($2)),
+                sin(radians($3)), 0.15, 1
+            )
+            """,
+            row["observation_id"], ra, dec,
+        )  # fmt: skip
+    return row
+
+
+async def _cleanup_submissions(db, observations, jobs):
+    await db.execute("DELETE FROM comparison_job WHERE public_id = ANY($1::uuid[])", jobs)
+    await db.execute(
+        "DELETE FROM observation WHERE observation_id = ANY($1::bigint[])",
+        [row["observation_id"] for row in observations],
+    )
+
+
+def _submission_service(dsn, grants=None):
+    async def authorize(_request, authorization):
+        if authorization != SUBMIT_TOKEN:
+            raise HTTPException(401, detail={"code": "AUTHENTICATION_REQUIRED"})
+
+        async def grant(_db, job_id):
+            if grants is not None:
+                grants.append(job_id)
+
+        return grant
+
+    return PostgresJobSubmission(_PoolAdapter(dsn).acquire, authorize)
+
+
+def _inputs(*observations):
+    return [
+        {"observation_id": str(row["public_id"]), "order": order}
+        for order, row in enumerate(observations, start=1)
+    ]
+
+
+async def _queued_job(db, public_id):
+    job = await db.fetchrow(
+        "SELECT job_id, job_type, status, parameters::text AS parameters "
+        "FROM comparison_job WHERE public_id = $1",
+        public_id,
+    )
+    inputs = await db.fetch(
+        "SELECT observation_id, plane_selector, input_order FROM comparison_input "
+        "WHERE job_id = $1 ORDER BY input_order",
+        job["job_id"],
+    )
+    return job, [tuple(row) for row in inputs]
+
+
+def test_a_comparison_is_queued_with_its_inputs_in_request_order():
+    dsn = _require_db_url()
+    first = _with_db(dsn, _submission_observation, SUBMIT_T0, 210.80)
+    second = _with_db(dsn, _submission_observation, SUBMIT_T0 + timedelta(hours=81), 210.85)
+    grants, jobs = [], []
+    try:
+        body = {"inputs": _inputs(second, first), "algorithm_profile": "validated-v1"}
+        with TestClient(create_app(submissions=_submission_service(dsn, grants))) as client:
+            response = client.post(
+                "/v1/comparisons", json=body, headers={"Authorization": SUBMIT_TOKEN}
+            )
+        assert response.status_code == 202
+        job_id = response.json()["job_id"]
+        jobs.append(job_id)
+        job, inputs = _with_db(dsn, _queued_job, job_id)
+        assert (job["job_type"], job["status"]) == ("comparison", "queued")
+        assert '"algorithm_profile": "validated-v1"' in job["parameters"]
+        assert inputs == [
+            (second["observation_id"], "primary", 1),
+            (first["observation_id"], "primary", 2),
+        ]
+        assert [str(grant) for grant in grants] == [job_id]
+    finally:
+        _with_db(dsn, _cleanup_submissions, [first, second], jobs)
+
+
+def test_a_measurement_is_queued_with_its_target():
+    dsn = _require_db_url()
+    observation = _with_db(dsn, _submission_observation, SUBMIT_T0, 210.80)
+    jobs = []
+    try:
+        body = {
+            "inputs": _inputs(observation),
+            "position": {"ra_deg": 210.81, "dec_deg": 54.31},
+            "aperture_radius_pix": 2.0,
+        }
+        with TestClient(create_app(submissions=_submission_service(dsn))) as client:
+            response = client.post(
+                "/v1/measurements", json=body, headers={"Authorization": SUBMIT_TOKEN}
+            )
+        assert response.status_code == 202
+        jobs.append(response.json()["job_id"])
+        job, inputs = _with_db(dsn, _queued_job, jobs[0])
+        assert (job["job_type"], job["status"]) == ("measurement", "queued")
+        assert '"ra_deg": 210.81' in job["parameters"]
+        assert inputs == [(observation["observation_id"], "primary", 1)]
+    finally:
+        _with_db(dsn, _cleanup_submissions, [observation], jobs)
+
+
+def test_unknown_inputs_and_refused_callers_write_nothing():
+    dsn = _require_db_url()
+    observation = _with_db(dsn, _submission_observation, SUBMIT_T0, 210.80)
+    missing = str(uuid4())
+    count = "SELECT count(*) FROM comparison_job"
+    try:
+        before = _with_db(dsn, lambda db: db.fetchval(count))
+        body = {
+            "inputs": [*_inputs(observation), {"observation_id": missing, "order": 2}],
+            "algorithm_profile": "validated-v1",
+        }
+        with TestClient(create_app(submissions=_submission_service(dsn))) as client:
+            unknown = client.post(
+                "/v1/comparisons", json=body, headers={"Authorization": SUBMIT_TOKEN}
+            )
+            anonymous = client.post("/v1/comparisons", json=body)
+        assert unknown.status_code == 409
+        assert unknown.json()["detail"] == {
+            "code": "INPUT_NOT_AVAILABLE",
+            "observation_ids": [missing],
+        }
+        assert anonymous.status_code == 401
+        assert _with_db(dsn, lambda db: db.fetchval(count)) == before
+    finally:
+        _with_db(dsn, _cleanup_submissions, [observation], [])
+
+
+def test_a_request_of_the_wrong_kind_is_a_programming_error():
+    service = PostgresJobSubmission(lambda: None, None)
+    with pytest.raises(TypeError, match="'ingest' job"):
+        asyncio.run(service.submit("ingest", object(), SUBMIT_TOKEN))
