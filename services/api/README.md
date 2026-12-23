@@ -74,6 +74,47 @@ writer for the authorized caller. It raises on denial before the adapter
 acquires a database connection. Provide `other_submissions` to delegate
 comparison and measurement requests.
 
+### Comparison and measurement submissions (A25)
+
+`PostgresJobSubmission(pool.acquire, authorize, max_waiting=50)` queues
+`POST /v1/comparisons` and `POST /v1/measurements`; pass it as
+`other_submissions`. Like ingest, `authorize` receives the validated request
+and credentials, raises 401 or 403 on denial, and returns a grant writer.
+The job, its ordered `comparison_input` rows (input 1 is the reference) and
+the grant commit in one transaction.
+
+Before anything is written, stored metadata is checked. A request that could
+never run gets 409 with a reason code, and `observation_ids` naming the
+inputs at fault where there are any:
+
+| Code | Applies to | Meaning |
+| --- | --- | --- |
+| `INPUT_NOT_AVAILABLE` | both | an input is not a stored observation |
+| `INPUTS_SAME_EPOCH` | comparison | two inputs share a midpoint, so there is no time baseline |
+| `FOOTPRINT_UNAVAILABLE` | comparison | an input has no spherical footprint, so shared sky cannot be checked |
+| `INPUTS_NO_SHARED_SKY` | comparison | an input's footprint cap misses the reference's |
+| `TARGET_NOT_AVAILABLE` | measurement | the source or track is not stored |
+| `TRACK_NOT_ELIGIBLE` | measurement | the track has no motion fit to follow |
+
+Footprint caps contain their footprints, so `INPUTS_NO_SHARED_SKY` is never
+a false refusal. The worker makes the exact coverage and science checks
+(A1 and the later gates) and rejects a job with its own reason code.
+
+The same work is queued once. Each job stores an `execution_signature`, a
+SHA-256 of its kind, the validated request and the pipeline version. A
+submission that matches a queued, running, retrying or succeeded job returns
+that job; after a rejected or failed job it queues a new one. Grant writers
+are called for the returned job too, so they must be idempotent.
+
+While `max_waiting` comparison and measurement jobs are queued, running or
+retrying, new work gets 429 `QUEUE_FULL` with `Retry-After: 60`. A repeat
+of waiting work still gets its job back. The limit is soft: a burst of
+different requests can overshoot it by its size.
+
+Production does not wire this service yet, so these routes still return
+503 there. That changes when the worker runs comparison and measurement
+jobs.
+
 `GET /v1/observations` accepts a sky cone, timezone-aware `start` and `end`,
 `band`, `product`, `limit` and `offset`. The injected `observation_search`
 service applies visibility, region and time filters before pagination.
@@ -144,7 +185,10 @@ application wiring.
 without credentials, 202 and `queued` with them), a grant failure rolling
 back the queued job, the exact cone filter, candidate filters across
 epochs, upper limits, and reviews through `create_review_app` (401, 401
-for a wrong token, 403 outside the grant, 201).
+for a wrong token, 403 outside the grant, 201). It also covers comparison
+and measurement submissions: inputs stored in request order, every 409
+reason code with nothing written, one job for repeated work until that job
+fails, and 429 on a full queue.
 
 
 ## PostgreSQL job dispatch
