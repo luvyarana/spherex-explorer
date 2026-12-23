@@ -18,11 +18,18 @@ refused with 409 and a reason code:
 
 The worker still runs the science checks (A1 and the later gates) and
 rejects a job with a reason code when they fail.
+
+The same work is queued once. Each job stores an execution signature, a
+hash of its kind, request and pipeline version. A submission whose
+signature matches a queued, running, retrying or succeeded job returns that
+job instead of a new one; after a rejected or failed job it queues afresh.
 """
 
+import json
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
+from hashlib import sha256
 from math import cos, radians
 from typing import Any, Protocol
 from uuid import UUID
@@ -30,6 +37,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from services.api.contracts import ComparisonRequest, MeasurementRequest
+from spherex_reduction import __version__ as PIPELINE_VERSION
 
 JobRequest = ComparisonRequest | MeasurementRequest
 _KINDS = {"comparison": ComparisonRequest, "measurement": MeasurementRequest}
@@ -41,6 +49,8 @@ class JobConnection(Protocol):
     async def fetchrow(self, query: str, *args: object) -> Any: ...
 
     async def fetchval(self, query: str, *args: object) -> Any: ...
+
+    async def execute(self, query: str, *args: object) -> str: ...
 
     async def executemany(self, command: str, args: Sequence[Sequence[object]]) -> None: ...
 
@@ -117,6 +127,12 @@ async def _check_target(db: JobConnection, request: MeasurementRequest) -> None:
             raise _refuse("TRACK_NOT_ELIGIBLE")
 
 
+def execution_signature(kind: str, request: JobRequest) -> str:
+    """The work a request asks for: its kind, request and pipeline version."""
+    body = {"kind": kind, "pipeline": PIPELINE_VERSION, "request": request.model_dump(mode="json")}
+    return sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 class PostgresJobSubmission:
     """Authorize, check and queue comparison and measurement jobs.
 
@@ -139,24 +155,41 @@ class PostgresJobSubmission:
                 _check_comparison(rows)
             else:
                 await _check_target(db, payload)
+            signature = execution_signature(kind, payload)
+            # Same-work submissions wait for each other, so only one can queue it.
+            await db.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", signature)
             job = await db.fetchrow(
                 """
-                INSERT INTO comparison_job (job_type, status, parameters)
-                VALUES ($1, 'queued', $2::jsonb)
-                RETURNING job_id, public_id
+                SELECT job_id, public_id FROM comparison_job
+                WHERE execution_signature = $1
+                  AND status IN ('queued', 'running', 'retrying', 'succeeded')
+                ORDER BY job_id DESC LIMIT 1
                 """,
-                kind,
-                payload.model_dump_json(),
+                signature,
             )
-            await db.executemany(
-                """
-                INSERT INTO comparison_input (job_id, observation_id, plane_selector, input_order)
-                VALUES ($1, $2, $3, $4)
-                """,
-                [
-                    (job["job_id"], row["observation_id"], item.plane_selector, item.order)
-                    for row, item in zip(rows, payload.inputs, strict=True)
-                ],
-            )
+            if job is None:
+                job = await db.fetchrow(
+                    """
+                    INSERT INTO comparison_job (job_type, status, parameters, execution_signature)
+                    VALUES ($1, 'queued', $2::jsonb, $3)
+                    RETURNING job_id, public_id
+                    """,
+                    kind,
+                    payload.model_dump_json(),
+                    signature,
+                )
+                await db.executemany(
+                    """
+                    INSERT INTO comparison_input (
+                        job_id, observation_id, plane_selector, input_order
+                    )
+                    VALUES ($1, $2, $3, $4)
+                    """,
+                    [
+                        (job["job_id"], row["observation_id"], item.plane_selector, item.order)
+                        for row, item in zip(rows, payload.inputs, strict=True)
+                    ],
+                )
+            # Grant writers must be idempotent: a repeat grants the same job again.
             await grant_access(db, job["public_id"])
         return job["public_id"]

@@ -830,3 +830,46 @@ def test_measurement_targets_must_exist_and_a_track_needs_a_motion_fit():
     finally:
         _with_db(dsn, _cleanup_submissions, [observation], jobs)
         _with_db(dsn, _drop_measurement_targets, source, [fitted, unfitted])
+
+
+def test_the_same_work_is_queued_once_until_its_job_fails():
+    dsn = _require_db_url()
+    first = _with_db(dsn, _submission_observation, SUBMIT_T0, 210.80)
+    second = _with_db(dsn, _submission_observation, SUBMIT_T0 + timedelta(hours=81), 210.85)
+    body = {"inputs": _inputs(first, second), "algorithm_profile": "validated-v1"}
+    cutout = {**body, "cutout": {"ra_deg": 210.82, "dec_deg": 54.3, "width_arcmin": 10}}
+    jobs = []
+    try:
+        with TestClient(create_app(submissions=_submission_service(dsn))) as client:
+
+            def post(json):
+                response = client.post(
+                    "/v1/comparisons", json=json, headers={"Authorization": SUBMIT_TOKEN}
+                )
+                assert response.status_code == 202
+                jobs.append(response.json()["job_id"])
+                return jobs[-1]
+
+            queued = post(body)
+            assert post(body) == queued
+            assert post(cutout) != queued  # different work
+            _with_db(
+                dsn,
+                lambda db: db.execute(
+                    "UPDATE comparison_job SET status = 'failed', reason_code = 'TEST' "
+                    "WHERE public_id = $1",
+                    queued,
+                ),
+            )
+            assert post(body) not in (queued, jobs[2])  # a failed job is retried as new work
+        signatures = _with_db(
+            dsn,
+            lambda db: db.fetch(
+                "SELECT DISTINCT execution_signature FROM comparison_job "
+                "WHERE public_id = ANY($1::uuid[])",
+                sorted(set(jobs)),
+            ),
+        )
+        assert len(signatures) == 2  # the plain body (twice queued) and the cutout
+    finally:
+        _with_db(dsn, _cleanup_submissions, [first, second], sorted(set(jobs)))
