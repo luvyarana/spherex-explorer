@@ -23,6 +23,10 @@ The same work is queued once. Each job stores an execution signature, a
 hash of its kind, request and pipeline version. A submission whose
 signature matches a queued, running, retrying or succeeded job returns that
 job instead of a new one; after a rejected or failed job it queues afresh.
+
+New work is refused with 429 ``QUEUE_FULL`` and a ``Retry-After`` header
+while ``max_waiting`` comparison and measurement jobs are already queued,
+running or retrying. A repeat of waiting work still gets its job back.
 """
 
 import json
@@ -141,9 +145,14 @@ class PostgresJobSubmission:
     records the caller's access to the job on the same transaction.
     """
 
-    def __init__(self, acquire: AcquireJobConnection, authorize: AuthorizeJob) -> None:
+    def __init__(
+        self, acquire: AcquireJobConnection, authorize: AuthorizeJob, *, max_waiting: int = 50
+    ) -> None:
+        if max_waiting < 1:
+            raise ValueError("max_waiting must be at least 1.")
         self._acquire = acquire
         self._authorize = authorize
+        self._max_waiting = max_waiting
 
     async def submit(self, kind: str, payload: JobRequest, authorization: str | None) -> UUID:
         if not isinstance(payload, _KINDS.get(kind, ())):
@@ -168,6 +177,17 @@ class PostgresJobSubmission:
                 signature,
             )
             if job is None:
+                # shortcut: different work does not share a lock, so a burst of
+                # submissions can overshoot the limit by its size; lock here if
+                # the limit must be exact.
+                waiting = await db.fetchval(
+                    "SELECT count(*) FROM comparison_job WHERE job_type <> 'ingest' "
+                    "AND status IN ('queued', 'running', 'retrying')"
+                )
+                if waiting >= self._max_waiting:
+                    raise HTTPException(
+                        429, detail={"code": "QUEUE_FULL"}, headers={"Retry-After": "60"}
+                    )
                 job = await db.fetchrow(
                     """
                     INSERT INTO comparison_job (job_type, status, parameters, execution_signature)

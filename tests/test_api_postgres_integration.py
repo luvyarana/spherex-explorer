@@ -624,7 +624,7 @@ async def _cleanup_submissions(db, observations, jobs):
     )
 
 
-def _submission_service(dsn, grants=None):
+def _submission_service(dsn, grants=None, **options):
     async def authorize(_request, authorization):
         if authorization != SUBMIT_TOKEN:
             raise HTTPException(401, detail={"code": "AUTHENTICATION_REQUIRED"})
@@ -635,7 +635,7 @@ def _submission_service(dsn, grants=None):
 
         return grant
 
-    return PostgresJobSubmission(_PoolAdapter(dsn).acquire, authorize)
+    return PostgresJobSubmission(_PoolAdapter(dsn).acquire, authorize, **options)
 
 
 def _inputs(*observations):
@@ -873,3 +873,36 @@ def test_the_same_work_is_queued_once_until_its_job_fails():
         assert len(signatures) == 2  # the plain body (twice queued) and the cutout
     finally:
         _with_db(dsn, _cleanup_submissions, [first, second], sorted(set(jobs)))
+
+
+def test_a_full_queue_refuses_new_work_with_429_but_returns_waiting_work():
+    dsn = _require_db_url()
+    first = _with_db(dsn, _submission_observation, SUBMIT_T0, 210.80)
+    second = _with_db(dsn, _submission_observation, SUBMIT_T0 + timedelta(hours=81), 210.85)
+    body = {"inputs": _inputs(first, second), "algorithm_profile": "validated-v1"}
+    other = {**body, "cutout": {"ra_deg": 210.82, "dec_deg": 54.3, "width_arcmin": 10}}
+    waiting = _with_db(
+        dsn,
+        lambda db: db.fetchval(
+            "SELECT count(*) FROM comparison_job WHERE job_type <> 'ingest' "
+            "AND status IN ('queued', 'running', 'retrying')"
+        ),
+    )
+    service = _submission_service(dsn, max_waiting=waiting + 1)
+    jobs = []
+    try:
+        with TestClient(create_app(submissions=service)) as client:
+            headers = {"Authorization": SUBMIT_TOKEN}
+            accepted = client.post("/v1/comparisons", json=body, headers=headers)
+            assert accepted.status_code == 202
+            jobs.append(accepted.json()["job_id"])
+            full = client.post("/v1/comparisons", json=other, headers=headers)
+            assert full.status_code == 429
+            assert full.json()["detail"] == {"code": "QUEUE_FULL"}
+            assert full.headers["Retry-After"] == "60"
+            again = client.post("/v1/comparisons", json=body, headers=headers)
+            assert (again.status_code, again.json()["job_id"]) == (202, jobs[0])
+        with pytest.raises(ValueError, match="max_waiting"):
+            _submission_service(dsn, max_waiting=0)
+    finally:
+        _with_db(dsn, _cleanup_submissions, [first, second], jobs)
