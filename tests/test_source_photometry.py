@@ -13,6 +13,7 @@ from astropy.io import fits
 from astropy.wcs import WCS
 from photutils.psf import CircularGaussianPRF
 
+from spherex_reduction import source_photometry
 from spherex_reduction.fits_reader import FitsObservation
 from spherex_reduction.source_photometry import (
     MAX_FLUX_BIAS,
@@ -208,3 +209,13 @@ def test_each_source_is_fitted_with_its_own_epsf_zone():
     for star, (x, y) in zip((near, far), stars, strict=True):
         assert (star.x_pixel, star.y_pixel) == pytest.approx((x, y), abs=0.01)
     assert near.group_id != far.group_id
+
+
+def test_a_fit_that_drifted_off_the_image_has_no_background_variance():
+    mask, variance = np.zeros((32, 32), dtype=bool), np.ones((32, 32))
+    model = CircularGaussianPRF(fwhm=2.0)
+    for x, y in ((-40.0, 16.0), (16.0, 90.0)):
+        assert (
+            source_photometry._background_flux_variance(model, x, y, 7, mask, variance, (6, 10))
+            is None
+        )
