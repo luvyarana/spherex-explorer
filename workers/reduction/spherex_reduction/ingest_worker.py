@@ -18,20 +18,18 @@ from .ingest import persist_archive_product
 from .job_queue import (
     DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
     DEFAULT_LEASE_SECONDS,
+    DEFAULT_POLL_INTERVAL_SECONDS,
     MAX_ATTEMPTS,
     claim,
     finish,
     lock_active,
+    poll_jobs,
     run_with_heartbeat,
 )
 
-# A 2-second poll balances queue responsiveness against idle PostgreSQL load.
-DEFAULT_POLL_INTERVAL_SECONDS = 2.0
 # Workers name their PostgreSQL connection so the API can see a live worker
 # even when the queue is empty (worker_connected).
 WORKER_APPLICATION_NAME = "spherex-ingest-worker"
-
-log = logging.getLogger(__name__)
 
 
 async def worker_connected(db) -> bool:
@@ -162,44 +160,20 @@ async def poll(
     heartbeat_interval: float = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
     poll_interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
 ) -> None:
-    """Poll PostgreSQL for queued or expired ingest jobs.
-
-    An unexpected error in one job is logged and the loop goes on: that job
-    keeps its lease until it expires, is then claimed again, and fails with
-    ATTEMPT_LIMIT after three attempts. A lost connection is reopened.
-    """
-    import asyncpg
-
-    if poll_interval <= 0:
-        raise ValueError("poll_interval must be positive.")
-
-    async def connect():
-        return await asyncpg.connect(
-            dsn, server_settings={"application_name": WORKER_APPLICATION_NAME}
-        )
-
-    db = await connect()
-    try:
-        while True:
-            try:
-                processed = await run_once(
-                    db,
-                    directory,
-                    max_bytes=max_bytes,
-                    lease_seconds=lease_seconds,
-                    heartbeat_interval=heartbeat_interval,
-                )
-            except Exception:
-                log.exception("ingest job failed unexpectedly; continuing")
-                processed = False
-                if db.is_closed():
-                    db = await connect()
-            if once:
-                return
-            if not processed:
-                await asyncio.sleep(poll_interval)
-    finally:
-        await db.close()
+    """Poll PostgreSQL for queued or expired ingest jobs."""
+    await poll_jobs(
+        dsn,
+        partial(
+            run_once,
+            directory=directory,
+            max_bytes=max_bytes,
+            lease_seconds=lease_seconds,
+            heartbeat_interval=heartbeat_interval,
+        ),
+        application_name=WORKER_APPLICATION_NAME,
+        once=once,
+        poll_interval=poll_interval,
+    )
 
 
 if __name__ == "__main__":

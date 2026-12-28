@@ -7,7 +7,8 @@ no longer change the job.
 """
 
 import asyncio
-from collections.abc import Callable
+import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import UUID
 
@@ -15,7 +16,11 @@ from uuid import UUID
 # heartbeat renews it about ten times over.
 DEFAULT_LEASE_SECONDS = 600.0
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 60.0
+# A 2-second poll balances queue responsiveness against idle PostgreSQL load.
+DEFAULT_POLL_INTERVAL_SECONDS = 2.0
 MAX_ATTEMPTS = 3
+
+log = logging.getLogger(__name__)
 
 _CLAIM = """
 UPDATE comparison_job j
@@ -117,3 +122,43 @@ async def run_with_heartbeat(
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         raise
+
+
+async def poll_jobs(
+    dsn: str,
+    run_once: Callable[[Any], Awaitable[bool]],
+    *,
+    application_name: str,
+    once: bool,
+    poll_interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
+) -> None:
+    """Call ``run_once(db)`` until stopped, waiting whenever no job was found.
+
+    An unexpected error in one job is logged and the loop goes on: that job
+    keeps its lease until it expires, is then claimed again, and fails with
+    ATTEMPT_LIMIT after three attempts. A lost connection is reopened.
+    """
+    import asyncpg
+
+    if poll_interval <= 0:
+        raise ValueError("poll_interval must be positive.")
+
+    async def connect():
+        return await asyncpg.connect(dsn, server_settings={"application_name": application_name})
+
+    db = await connect()
+    try:
+        while True:
+            try:
+                processed = await run_once(db)
+            except Exception:
+                log.exception("job failed unexpectedly; continuing")
+                processed = False
+                if db.is_closed():
+                    db = await connect()
+            if once:
+                return
+            if not processed:
+                await asyncio.sleep(poll_interval)
+    finally:
+        await db.close()

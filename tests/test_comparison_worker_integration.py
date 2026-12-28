@@ -4,12 +4,14 @@ import asyncio
 import hashlib
 import json
 import os
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from conftest import EAST_ARCSEC_PER_DAY
+from conftest import EAST_ARCSEC_PER_DAY, job_input
 
 from spherex_reduction import comparison_worker, job_queue
 from spherex_reduction.persistence import (
@@ -19,11 +21,13 @@ from spherex_reduction.persistence import (
     insert_observation,
 )
 
+DSN = "SPHEREX_TEST_DATABASE_URL"
+
 
 @pytest.fixture
 def queue():
     """Run a scenario against the test database, then remove what it stored."""
-    dsn = os.environ.get("SPHEREX_TEST_DATABASE_URL")
+    dsn = os.environ.get(DSN)
     if not dsn:
         pytest.skip("set SPHEREX_TEST_DATABASE_URL to a disposable PostgreSQL v2.2 database")
     import asyncpg
@@ -196,5 +200,50 @@ def test_a_failed_publication_leaves_no_partial_results(queue, moving_field, tmp
         assert await q.count("detection", job) == 0
         assert (await q.job(job))["status"] == "running"  # reclaimed when the lease expires
         assert not list((tmp_path / "out").rglob("*.json"))
+
+    queue(scenario)
+
+
+def test_the_worker_command_processes_a_queued_job(queue, moving_field, tmp_path):
+    async def scenario(q):
+        job = await q.submit(moving_field((0, 1)))
+        command = [sys.executable, "-m", "spherex_reduction.comparison_worker", "out", "--once"]
+        environment = {**os.environ, "SPHEREX_DATABASE_URL": os.environ[DSN]}
+        await asyncio.to_thread(
+            subprocess.run, command, cwd=tmp_path, env=environment, check=True, timeout=120
+        )
+        assert (await q.job(job))["status"] == "succeeded"
+        uri = await q.db.fetchval(
+            "SELECT storage_uri FROM processing_artifact WHERE job_id = $1", job
+        )
+        assert Path(uri).is_absolute() and Path(uri).is_file()
+
+    queue(scenario)
+
+
+def test_real_ophelia_images_run_as_a_job(queue, tmp_path):
+    directory = os.environ.get("SPHEREX_OPHELIA_DR1_DIR")
+    if not directory:
+        pytest.skip("set SPHEREX_OPHELIA_DR1_DIR to the DR1 Ophelia pair")
+    names = ("2025W31_1A_0538_4D2_spx_l2b-v27-2026-222", "2025W31_2A_0552_1D2_spx_l2b-v27-2026-225")
+    inputs = [job_input(Path(directory) / f"level2_{name}.fits") for name in names]
+    cutout = {"ra_deg": 37.963, "dec_deg": 12.182, "width_arcmin": 10}
+
+    async def scenario(q):
+        job = await q.submit(inputs, {"algorithm_profile": "validated-v1", "cutout": cutout})
+        full_frame = await q.submit(inputs, {"algorithm_profile": "validated-v1", "cutout": None})
+        assert await comparison_worker.run_once(q.db, tmp_path / "out")
+        assert (await q.job(job))["status"] == "succeeded"
+        [path] = (tmp_path / "out").rglob("run_manifest.json")
+        manifest = json.loads(path.read_text())
+        assert manifest["difference_refused_by"] == ["passband_mismatch"]
+        assert all(epoch["detections"] for epoch in manifest["epochs"])
+        assert manifest["stationary_pairs"] > 0  # the same stars, 81 hours apart
+        # Two images cannot test the motion model, so every track is provisional.
+        assert all("provisional" in track["flags"] for track in manifest["tracks"])
+
+        assert await comparison_worker.run_once(q.db, tmp_path / "out")
+        row = await q.job(full_frame)
+        assert (row["status"], row["reason_code"]) == ("rejected", "TOO_MANY_SOURCES")
 
     queue(scenario)

@@ -187,23 +187,25 @@ class EpochSources:
 
 def detect_epochs(inputs: Sequence[JobInput], cutout: Cutout | None) -> tuple[EpochSources, ...]:
     """Detect and measure sources in every image, in input order."""
-    epochs, seen, pairs = [], 0, 0
+    peaks, pairs = [], 0
     for item in inputs:
-        observation = read_observation(item.path)
         try:
-            peaks = find_peaks(observation, cutout)
+            found = find_peaks(read_observation(item.path), cutout)
         except ValueError as error:
             raise ComparisonRejected("NO_USABLE_SKY", f"{item.archive_id}: {error}") from error
-        pairs += seen * len(peaks)
-        seen += len(peaks)
-        if pairs > MAX_SOURCE_PAIRS:  # refuse before the slow fits
+        pairs += len(found) * sum(map(len, peaks))
+        peaks.append(found)
+        if pairs > MAX_SOURCE_PAIRS:  # refuse before any of the slow fits
             raise ComparisonRejected(
                 "TOO_MANY_SOURCES", "Too many sources to link. Request a smaller cutout."
             )
-        epochs.append(
-            EpochSources(item.archive_id, len(peaks), measure_peaks(item, observation, peaks))
+    # Read again rather than hold up to 100 full images in memory.
+    return tuple(
+        EpochSources(
+            item.archive_id, len(found), measure_peaks(item, read_observation(item.path), found)
         )
-    return tuple(epochs)
+        for item, found in zip(inputs, peaks, strict=True)
+    )
 
 
 def summarize_inputs(inputs: Sequence[JobInput]) -> list[ExposureSummary]:

@@ -13,7 +13,11 @@ Refusals and faults end differently:
   were used up.
 """
 
+import argparse
+import asyncio
 import json
+import logging
+import os
 from functools import partial
 from hashlib import sha256
 from math import hypot
@@ -36,11 +40,14 @@ from .job_queue import (
     claim,
     finish,
     lock_active,
+    poll_jobs,
     run_with_heartbeat,
 )
 from .persistence import insert_artifact
 from .run_manifest import comparison_manifest, manifest_bytes
 from .track_quality import quality_mask
+
+WORKER_APPLICATION_NAME = "spherex-comparison-worker"
 
 _INPUTS = """
 SELECT o.observation_id, o.archive_id, o.fits_uri, o.sha256
@@ -215,3 +222,17 @@ async def run_once(
     finally:
         if not published:
             rmtree(directory / str(token), ignore_errors=True)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("directory", type=Path, help="where run manifests are stored")
+    parser.add_argument("--once", action="store_true", help="process at most one job")
+    args = parser.parse_args()
+    dsn = os.environ.get("SPHEREX_DATABASE_URL")
+    if not dsn:
+        parser.error("Set SPHEREX_DATABASE_URL.")
+    # Artifacts store this path, so it must not depend on the working directory.
+    work = partial(run_once, directory=args.directory.resolve())
+    asyncio.run(poll_jobs(dsn, work, application_name=WORKER_APPLICATION_NAME, once=args.once))
