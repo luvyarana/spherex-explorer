@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import sqrt
 from pathlib import Path
 
@@ -26,9 +26,11 @@ import numpy as np
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
+from .association import AssociationResult, TrackCandidate, associate
 from .direct_detection import detect_sources
 from .epoch_detections import EpochDetection, epoch_detection
 from .fits_reader import FitsObservation, read_observation
+from .motion import MotionEstimate, estimate_motion
 from .preprocessing import preprocess_image
 from .source_photometry import measure_sources
 from .suitability import (
@@ -38,6 +40,7 @@ from .suitability import (
     assess_pair,
     summarize_exposure,
 )
+from .track_quality import TrackQuality, assess_track
 from .wcs import celestial_wcs, observation_midpoint, observer_position_km
 
 #: Peak and fitted SNR a source needs. Task 18 recovered 98.5% of injected
@@ -214,3 +217,42 @@ def summarize_inputs(inputs: Sequence[JobInput]) -> list[ExposureSummary]:
                 raise  # a disk fault; Astropy's format errors carry no errno
             raise ComparisonRejected("UNREADABLE_INPUT", f"{item.archive_id}: {error}") from error
     return summaries
+
+
+@dataclass(frozen=True)
+class LinkedTrack:
+    candidate: TrackCandidate
+    motion: MotionEstimate
+    quality: TrackQuality
+
+
+@dataclass(frozen=True)
+class ComparisonResult:
+    inputs: tuple[JobInput, ...]
+    suitability: tuple[SuitabilityDecision, ...]  # one per target, against the reference
+    epochs: tuple[EpochSources, ...]
+    tracks: tuple[LinkedTrack, ...]
+    stationary_pairs: int
+
+
+def link_epochs(epochs: Sequence[EpochSources]) -> tuple[tuple[LinkedTrack, ...], int]:
+    """Candidate tracks across the images, and the number of stationary pairs."""
+    result: AssociationResult = associate([d for epoch in epochs for d in epoch.detections])
+    # Association only knows images with a detection; an empty one is missing too.
+    empty = tuple(epoch.archive_id for epoch in epochs if not epoch.detections)
+    tracks = []
+    for found in result.tracks:
+        candidate = replace(found, missing_epochs=found.missing_epochs + empty)
+        motion = estimate_motion(candidate, max_span_hours=MAX_SPAN_HOURS)
+        tracks.append(LinkedTrack(candidate, motion, assess_track(candidate)))
+    return tuple(tracks), len(result.stationary_pairs)
+
+
+def compare(inputs: Sequence[JobInput], cutout: Cutout | None = None) -> ComparisonResult:
+    """Run every stage on the inputs, reference first."""
+    for item in inputs:
+        verify_input(item)
+    suitability = check_suitability(summarize_inputs(inputs), cutout)
+    epochs = detect_epochs(inputs, cutout)
+    tracks, stationary_pairs = link_epochs(epochs)
+    return ComparisonResult(tuple(inputs), suitability, epochs, tracks, stationary_pairs)

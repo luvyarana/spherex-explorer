@@ -7,6 +7,7 @@ import pytest
 from astropy import units as u
 from astropy.io import fits
 
+from services.api.candidate_store import decode_quality_flags
 from spherex_reduction import comparison
 from spherex_reduction.comparison import (
     ComparisonRejected,
@@ -14,11 +15,13 @@ from spherex_reduction.comparison import (
     InputChanged,
     JobInput,
     check_suitability,
+    compare,
     detect_epochs,
     summarize_inputs,
     verify_input,
 )
 from spherex_reduction.synthetic import inject_epoch
+from spherex_reduction.track_quality import TrackQualityFlag, quality_mask
 from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
 
 STARS = ((8, 8), (24, 9))
@@ -109,3 +112,29 @@ def test_changed_and_unreadable_files_are_told_apart(moving_field, tmp_path):
     with pytest.raises(ComparisonRejected) as refused:
         summarize_inputs([item])
     assert refused.value.code == "UNREADABLE_INPUT"
+
+
+def test_the_mover_is_linked_and_the_stars_are_not(moving_field):
+    result = compare(moving_field())
+    [track] = result.tracks
+    assert len(track.candidate.members) == 3
+    assert track.motion.east_arcsec_per_hour == pytest.approx(EAST_ARCSEC_PER_DAY / 24, abs=0.05)
+    assert track.motion.north_arcsec_per_hour == pytest.approx(0, abs=0.05)
+    assert track.quality.flags == ()
+    assert result.stationary_pairs == 6  # two stars, three pairs of days
+    # The fixture has no detector or wavelength map, so A1 closes the difference path.
+    assert {str(d.fallback) for d in result.suitability} == {"direct_tracking"}
+
+
+def test_an_image_without_any_source_counts_as_a_missing_epoch(moving_field, science_frame):
+    empty = job_input(science_frame("empty", seed=7, midpoint="2025-08-04T06:28:00").path)
+    [track] = compare([*moving_field(), empty]).tracks
+    assert track.candidate.missing_epochs == (empty.archive_id,)
+    assert track.quality.flags == (TrackQualityFlag.MISSING_EPOCHS,)
+
+
+def test_the_stored_flag_mask_is_the_one_the_api_reads():
+    assert quality_mask([]) == 0
+    for flag in TrackQualityFlag:
+        assert decode_quality_flags(quality_mask([flag, flag])) == [flag]
+    assert decode_quality_flags(quality_mask(TrackQualityFlag)) == list(TrackQualityFlag)
