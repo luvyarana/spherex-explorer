@@ -14,7 +14,7 @@ import pytest
 from astropy.io import fits
 from astropy.wcs import WCS
 
-from spherex_reduction import archive, ingest_worker
+from spherex_reduction import archive, ingest_worker, job_queue
 
 
 def _require_db_url() -> str:
@@ -364,21 +364,19 @@ def test_heartbeat_renews_active_lease_and_rejects_stale_owner(monkeypatch, tmp_
             # Direct renew_lease checks: active owner succeeds, wrong token fails, expired fails.
             j_direct = await _insert_ingest_job(setup_db, url)
             job_ids.append(j_direct)
-            claimed = await setup_db.fetchrow(ingest_worker._CLAIM, 5.0)
+            claimed = await job_queue.claim(setup_db, "ingest", lease_seconds=5.0)
             assert claimed["job_id"] == j_direct
-            assert await ingest_worker.renew_lease(
+            assert await job_queue.renew_lease(
                 setup_db, j_direct, claimed["lease_token"], lease_seconds=5.0
             )
-            assert not await ingest_worker.renew_lease(
-                setup_db, j_direct, uuid4(), lease_seconds=5.0
-            )
+            assert not await job_queue.renew_lease(setup_db, j_direct, uuid4(), lease_seconds=5.0)
             await setup_db.execute(
                 "UPDATE comparison_job "
                 "SET lease_expires_at = clock_timestamp() - interval '1 second' "
                 "WHERE job_id = $1",
                 j_direct,
             )
-            assert not await ingest_worker.renew_lease(
+            assert not await job_queue.renew_lease(
                 setup_db, j_direct, claimed["lease_token"], lease_seconds=5.0
             )
             await setup_db.execute(
