@@ -1,11 +1,8 @@
 """The science stages of a comparison job, on seeded fixtures."""
 
-import hashlib
-from pathlib import Path
-
 import pytest
-from astropy import units as u
 from astropy.io import fits
+from conftest import EAST_ARCSEC_PER_DAY, MOVER_START, STARS, job_input
 
 from services.api.candidate_store import decode_quality_flags
 from spherex_reduction import comparison
@@ -13,53 +10,14 @@ from spherex_reduction.comparison import (
     ComparisonRejected,
     Cutout,
     InputChanged,
-    JobInput,
     check_suitability,
     compare,
     detect_epochs,
     summarize_inputs,
     verify_input,
 )
-from spherex_reduction.synthetic import inject_epoch
 from spherex_reduction.track_quality import TrackQualityFlag, quality_mask
 from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
-
-STARS = ((8, 8), (24, 9))
-MOVER_START = (9, 20)
-EAST_ARCSEC_PER_DAY = -36.0  # 1.5 arcsec per hour to the west, 6 pixels a day
-
-
-def job_input(path, archive_id=None):
-    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
-    return JobInput(archive_id or f"level2_{Path(path).stem}", Path(path), digest)
-
-
-@pytest.fixture
-def moving_field(science_frame):
-    """Two fixed stars and one mover, on as many consecutive days as asked."""
-
-    def build(days=(0, 1, 2), *, mover_missing=(), **frame):
-        inputs = []
-        for day in days:
-            made = science_frame(
-                f"field-{day}", seed=100 + day, midpoint=f"2025-08-{day + 1:02d}T06:28:00", **frame
-            )
-            wcs = celestial_wcs(fits.getheader(made.path, "IMAGE"))
-            positions = [pixel_to_sky(wcs, *star) for star in STARS]
-            if day not in mover_missing:
-                start = pixel_to_sky(wcs, *MOVER_START)
-                positions.append(
-                    start.spherical_offsets_by(day * EAST_ARCSEC_PER_DAY * u.arcsec, 0 * u.arcsec)
-                )
-            with fits.open(made.path) as hdus:
-                planes = fits.HDUList([hdu.copy() for hdu in hdus])
-            for sky in positions:
-                planes["IMAGE"].data = inject_epoch(made.path, sky, 120).science
-                planes.writeto(made.path, overwrite=True)
-            inputs.append(job_input(made.path))
-        return inputs
-
-    return build
 
 
 def test_sources_are_measured_in_every_image(moving_field):
