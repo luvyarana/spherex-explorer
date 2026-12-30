@@ -35,7 +35,17 @@ class PostgresJobStatus:
                        FROM comparison_input i JOIN observation o USING (observation_id)
                        WHERE i.job_id = j.job_id
                        ORDER BY i.input_order
-                   ) ELSE ARRAY[]::uuid[] END AS output_observation_ids
+                   ) ELSE ARRAY[]::uuid[] END AS output_observation_ids,
+                   CASE WHEN j.job_type = 'comparison' AND j.status = 'succeeded' THEN ARRAY(
+                       SELECT t.public_id
+                       FROM candidate_track t
+                       WHERE t.track_id IN (
+                           SELECT m.track_id
+                           FROM track_detection m JOIN detection d USING (detection_id)
+                           WHERE d.job_id = j.job_id
+                       )
+                       ORDER BY t.track_id
+                   ) ELSE ARRAY[]::uuid[] END AS output_track_ids
             FROM comparison_job j
             WHERE j.public_id = $1
             """,
@@ -49,4 +59,5 @@ class PostgresJobStatus:
             reason_code=row["reason_code"],
             retryable=row["state"] == "retrying",
             output_observation_ids=row["output_observation_ids"],
+            output_track_ids=row["output_track_ids"],
         )
