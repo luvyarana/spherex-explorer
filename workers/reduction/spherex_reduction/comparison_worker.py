@@ -1,14 +1,19 @@
-"""Claim comparison jobs, run direct tracking and publish the results (A25).
+"""Claim comparison jobs, run them and publish the results (A25).
 
-Detections, tracks, the run manifest and the job's final status commit in one
-transaction, and only while the lease is still ours. So a job has all of its
-results or none, and a worker that lost its lease publishes nothing.
+Every job runs direct tracking. Difference imaging runs as well for each
+target that passes every gate (``difference_mode``, decision D2); a closed gate
+does not fail the job, and the manifest records which one it was.
+
+Detections, tracks, difference images with their residuals, the run manifest
+and the job's final status commit in one transaction, and only while the lease
+is still ours. So a job has all of its results or none, and a worker that lost
+its lease publishes nothing.
 
 Refusals and faults end differently:
 
 - ``rejected``: the inputs cannot be compared (an A1 reason, too many sources,
   too long a span, an unreadable file). Running again would not help.
-- ``retrying``, then ``failed``: a stored file could not be read.
+- ``retrying``, then ``failed``: a file could not be read or written.
 - ``failed``: a stored file no longer matches its checksum, or three attempts
   were used up.
 """
@@ -33,6 +38,7 @@ from .comparison import (
     JobInput,
     compare,
 )
+from .difference_mode import PairDifference, difference_targets
 from .job_queue import (
     DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
     DEFAULT_LEASE_SECONDS,
@@ -90,6 +96,19 @@ INSERT INTO track_detection (
 VALUES ($1, $2, $3, $4, $5)
 """
 
+_INSERT_RESIDUAL = """
+INSERT INTO difference_residual (
+    artifact_id, job_id, artifact_type, x_pixel, y_pixel, ra_deg, dec_deg,
+    peak_z, npix, quality_flags
+)
+VALUES ($1, $2, 'difference_fits', $3, $4, $5, $6, $7, $8, $9)
+RETURNING residual_id
+"""
+
+_LINK_RESIDUAL = """
+INSERT INTO residual_detection (residual_id, detection_id, job_id) VALUES ($1, $2, $3)
+"""
+
 
 def _run(
     inputs: list[JobInput],
@@ -99,20 +118,31 @@ def _run(
     job_id: UUID,
     execution_signature: str | None,
     request: dict,
-) -> tuple[ComparisonResult, str]:
-    """Compare the inputs and write the manifest; return the result and its hash."""
+) -> tuple[ComparisonResult, tuple[PairDifference, ...], str]:
+    """Compare the inputs and write the job's files; return the results and manifest hash."""
     result = compare(inputs, cutout)
+    differences = difference_targets(result, cutout, path.parent)
     content = manifest_bytes(
         comparison_manifest(
-            result, job_id=job_id, execution_signature=execution_signature, request=request
+            result,
+            differences,
+            job_id=job_id,
+            execution_signature=execution_signature,
+            request=request,
         )
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
-    return result, sha256(content).hexdigest()
+    return result, differences, sha256(content).hexdigest()
 
 
-async def _publish(db, job_id: int, observations: dict[str, int], result: ComparisonResult) -> None:
+async def _publish(
+    db,
+    job_id: int,
+    observations: dict[str, int],
+    result: ComparisonResult,
+    differences: tuple[PairDifference, ...],
+) -> None:
     detection_ids = {}
     for epoch in result.epochs:
         for detection in epoch.detections:
@@ -149,6 +179,30 @@ async def _publish(db, job_id: int, observations: dict[str, int], result: Compar
                 )
             ],
         )
+    for pair in differences:
+        if pair.path is None:
+            continue
+        artifact_id = await insert_artifact(
+            db, job_id, "difference_fits", str(pair.path), sha256=pair.sha256
+        )
+        for item in pair.residuals:
+            residual = item.residual
+            residual_id = await db.fetchval(
+                _INSERT_RESIDUAL,
+                artifact_id,
+                job_id,
+                residual.x,
+                residual.y,
+                item.ra_deg,
+                item.dec_deg,
+                residual.peak_z,
+                residual.npix,
+                int(residual.flags),
+            )
+            await db.executemany(
+                _LINK_RESIDUAL,
+                [(residual_id, detection_ids[key], job_id) for key in item.detection_keys],
+            )
 
 
 async def run_once(
@@ -190,7 +244,7 @@ async def run_once(
     published = False
     try:
         try:
-            result, manifest_sha256 = await run_with_heartbeat(
+            result, differences, manifest_sha256 = await run_with_heartbeat(
                 db,
                 job_id,
                 token,
@@ -212,12 +266,12 @@ async def run_once(
             if not await lock_active(db, job_id, token):
                 return True
             observations = {row["archive_id"]: row["observation_id"] for row in rows}
-            await _publish(db, job_id, observations, result)
+            await _publish(db, job_id, observations, result, differences)
             await insert_artifact(
                 db, job_id, "run_manifest", str(manifest_path), sha256=manifest_sha256
             )
             await finish(db, job_id, token, "succeeded")
-            published = True  # the stored artifact points at this file
+            published = True  # the stored artifacts point at these files
         return True
     finally:
         if not published:
@@ -227,7 +281,9 @@ async def run_once(
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("directory", type=Path, help="where run manifests are stored")
+    parser.add_argument(
+        "directory", type=Path, help="where manifests and difference images are stored"
+    )
     parser.add_argument("--once", action="store_true", help="process at most one job")
     args = parser.parse_args()
     dsn = os.environ.get("SPHEREX_DATABASE_URL")
