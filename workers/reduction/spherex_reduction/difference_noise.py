@@ -202,7 +202,8 @@ def write_difference_fits(qd: QualifiedDifference, path: str | Path, *, wcs=None
     so the file never stands in for a significance map.
     """
     d, q = qd.difference, qd.qualification
-    header = wcs.to_header() if wcs is not None else fits.Header()
+    # relax keeps the SIP distortion, which a plain WCS header drops
+    header = wcs.to_header(relax=True) if wcs is not None else fits.Header()
     # long string values (64-character grid ID, archive IDs) carry no comment, to fit a card
     for key, value, comment in (
         ("GRID_ID", d.grid_id, ""),

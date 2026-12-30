@@ -131,3 +131,63 @@ def moving_field(science_frame):
         return inputs
 
     return build
+
+
+@pytest.fixture(scope="session")
+def differenceable_pair(tmp_path_factory):
+    """Two images two hours apart that pass every difference gate.
+
+    They are the Task 15 star field with a wavelength map: ``test_difference.NEW``
+    appears only in the target and ``FADING`` only in the reference.
+    """
+    from test_difference import scene
+    from test_psf_matching import N, grid
+
+    directory = tmp_path_factory.mktemp("differenceable")
+    values = np.empty((2, 2, 2), dtype=np.float32)  # [y, x, (wavelength, bandwidth)]
+    values[0, :, 0], values[1, :, 0], values[:, :, 1] = 1.40, 1.31, 0.033
+    corners = np.array([[1, N]], dtype=np.int32)
+    wave = fits.BinTableHDU.from_columns(
+        [
+            fits.Column("X", "2J", array=corners),
+            fits.Column("Y", "2J", array=corners),
+            fits.Column("VALUES", "8E", dim="(2,2,2)", array=values[None]),
+        ],
+        name="WCS-WAVE",
+    )
+    header = grid().wcs.to_header()
+    header.update({"RADESYS": "ICRS", "TIMESYS": "UTC", "BUNIT": "MJy/sr", "DETECTOR": 2})
+    header["WCSAXESW"] = 2
+    for axis, (name, index) in enumerate((("X", 1), ("Y", 2)), start=1):
+        header.update(
+            {
+                f"CTYPE{axis}W": "WAVE-TAB",
+                f"CUNIT{axis}W": "um",
+                f"CRPIX{axis}W": 1,
+                f"CRVAL{axis}W": 1,
+                f"CDELT{axis}W": 1,
+                f"PS{axis}_0W": "WCS-WAVE",
+                f"PS{axis}_1W": "VALUES",
+                f"PS{axis}_2W": name,
+                f"PV{axis}_3W": index,
+            }
+        )
+    flags_header = fits.Header({"MSKN0021": "SOURCE", "MSKM0021": 1 << 21})
+    _, reference, target = scene()
+    inputs = []
+    for hour, image in ((6, reference), (8, target)):
+        header["DATE-AVG"] = f"2025-08-03T{hour:02d}:00:00"
+        path = directory / f"pair-{hour}.fits"
+        fits.HDUList(
+            [
+                fits.PrimaryHDU(),
+                fits.ImageHDU(image.science, header, name="IMAGE"),
+                fits.ImageHDU(np.zeros((N, N), np.int32), flags_header, name="FLAGS"),
+                fits.ImageHDU(
+                    image.variance, fits.Header({"BUNIT": "MJy2 / sr2"}), name="VARIANCE"
+                ),
+                wave,
+            ]
+        ).writeto(path)
+        inputs.append(job_input(path))
+    return inputs

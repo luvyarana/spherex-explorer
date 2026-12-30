@@ -105,3 +105,15 @@ sources were grouped into multiple pixels at higher amplitudes, so the
 field is intentionally unset for those groups. It is a review aid, not
 a classifier: it does not by itself distinguish a cosmic ray from a
 faint source.
+
+## Residual mode
+
+`residuals.py` groups the Task 17 masks of a difference image that passed
+every gate. Each sign is grouped on its own with eight-connected pixels. A
+residual keeps its peak pixel, signed peak Z, pixel count and flags. Nothing
+is dropped: the flags mark an image edge, a masked neighbour (saturated
+pixels are masked, so they are covered here), a single pixel, and a residual
+of the opposite sign within two pixels (a dipole).
+
+A small misalignment and a source that moved one or two pixels both leave a
+dipole, so the flag asks for review and does not classify.

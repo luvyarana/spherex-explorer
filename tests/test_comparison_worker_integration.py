@@ -132,6 +132,51 @@ def test_a_job_publishes_its_detections_track_and_manifest(queue, moving_field, 
     queue(scenario)
 
 
+def test_a_pair_that_passes_every_gate_stores_its_difference(queue, differenceable_pair, tmp_path):
+    async def scenario(q):
+        job = await q.submit(differenceable_pair)
+        assert await comparison_worker.run_once(q.db, tmp_path / "out")
+        assert (await q.job(job))["status"] == "succeeded"
+        artifact = await q.db.fetchrow(
+            "SELECT artifact_id, storage_uri, sha256 FROM processing_artifact "
+            "WHERE job_id = $1 AND artifact_type = 'difference_fits'",
+            job,
+        )
+        stored = Path(artifact["storage_uri"])
+        assert artifact["sha256"] == hashlib.sha256(stored.read_bytes()).hexdigest()
+        residuals = await q.db.fetch(
+            "SELECT * FROM difference_residual WHERE artifact_id = $1", artifact["artifact_id"]
+        )
+        manifest = json.loads((stored.parent / "run_manifest.json").read_text())
+        [pair] = manifest["differences"]
+        assert len(residuals) == len(pair["residuals"])
+        assert {r["peak_z"] > 0 for r in residuals} == {True, False}
+        # The new source supports a brightening, the vanished star a fading.
+        supports = await q.db.fetch(
+            "SELECT r.peak_z, i.input_order FROM difference_residual r "
+            "JOIN residual_detection USING (residual_id) JOIN detection d USING (detection_id) "
+            "JOIN comparison_input i ON i.job_id = d.job_id "
+            "AND i.observation_id = d.observation_id "
+            "WHERE r.job_id = $1",
+            job,
+        )
+        assert {(s["peak_z"] > 0, s["input_order"]) for s in supports} >= {(True, 2), (False, 1)}
+
+    queue(scenario)
+
+
+def test_a_closed_gate_does_not_fail_the_job(queue, moving_field, tmp_path):
+    async def scenario(q):
+        job = await q.submit(moving_field((0, 1)))
+        assert await comparison_worker.run_once(q.db, tmp_path / "out")
+        assert (await q.job(job))["status"] == "succeeded"
+        assert await q.count("detection", job) > 0
+        assert await q.count("difference_residual", job) == 0
+        assert [p.name for p in (tmp_path / "out").rglob("*.*")] == ["run_manifest.json"]
+
+    queue(scenario)
+
+
 def test_a_refused_job_keeps_its_reason_and_stores_nothing(queue, moving_field, tmp_path):
     async def scenario(q):
         job = await q.submit(moving_field((0, 1), omit=("VARIANCE",)))
@@ -236,7 +281,9 @@ def test_real_ophelia_images_run_as_a_job(queue, tmp_path):
         assert (await q.job(job))["status"] == "succeeded"
         [path] = (tmp_path / "out").rglob("run_manifest.json")
         manifest = json.loads(path.read_text())
-        assert manifest["difference_refused_by"] == ["passband_mismatch"]
+        assert manifest["mode"] == "direct_tracking"
+        [pair] = manifest["differences"]
+        assert pair["refused_by"] == "suitability:passband_mismatch"
         assert all(epoch["detections"] for epoch in manifest["epochs"])
         assert manifest["stationary_pairs"] > 0  # the same stars, 81 hours apart
         # Two images cannot test the motion model, so every track is provisional.
@@ -245,5 +292,26 @@ def test_real_ophelia_images_run_as_a_job(queue, tmp_path):
         assert await comparison_worker.run_once(q.db, tmp_path / "out")
         row = await q.job(full_frame)
         assert (row["status"], row["reason_code"]) == ("rejected", "TOO_MANY_SOURCES")
+
+    queue(scenario)
+
+
+def test_a_real_december_pair_runs_in_difference_mode(queue, tmp_path):
+    directory = os.environ.get("SPHEREX_M101_DR1_DIR")
+    if not directory:
+        pytest.skip("set SPHEREX_M101_DR1_DIR to the DR1 M101 images of December 2025")
+    names = ("2025W50_1A_0223_1D2_spx_l2b-v27-2026-209", "2025W50_1A_0306_1D2_spx_l2b-v27-2026-209")
+    inputs = [job_input(Path(directory) / f"level2_{name}.fits") for name in names]
+    cutout = {"ra_deg": 210.8023, "dec_deg": 54.3489, "width_arcmin": 30}
+
+    async def scenario(q):
+        job = await q.submit(inputs, {"algorithm_profile": "validated-v1", "cutout": cutout})
+        assert await comparison_worker.run_once(q.db, tmp_path / "out")
+        assert (await q.job(job))["status"] == "succeeded"
+        [path] = (tmp_path / "out").rglob("run_manifest.json")
+        [pair] = json.loads(path.read_text())["differences"]
+        assert pair["refused_by"] is None
+        # Nothing is known to change here in 8 hours, so 5 sigma should find almost nothing.
+        assert len(pair["residuals"]) <= 1
 
     queue(scenario)

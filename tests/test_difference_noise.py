@@ -11,6 +11,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from astropy.io import fits
+from astropy.wcs import Sip
 from test_difference import ALIGNED, ALLOWED, NEW, scene
 from test_psf_matching import grid
 
@@ -26,6 +27,7 @@ from spherex_reduction.difference_noise import (
     write_difference_fits,
 )
 from spherex_reduction.psf_matching import match_psf_and_scale, model_error_variance
+from spherex_reduction.wcs import celestial_wcs
 
 
 def difference():
@@ -111,6 +113,20 @@ def test_the_artifact_carries_variance_mask_and_provenance(tmp_path):
         assert np.allclose(hdus["VARIANCE"].data, qd.variance, equal_nan=True, rtol=1e-6)
     with pytest.raises(OSError):
         write_difference_fits(qd, path)  # never overwrites
+
+
+def test_the_artifact_keeps_the_detector_distortion(tmp_path):
+    distorted = grid().wcs
+    distorted.wcs.ctype = ["RA---TAN-SIP", "DEC--TAN-SIP"]
+    a = np.zeros((3, 3))
+    a[2, 0] = 1e-5  # 0.2 pixels at the image edge
+    distorted.sip = Sip(a, np.zeros((3, 3)), None, None, distorted.wcs.crpix)
+    path = write_difference_fits(qualify(difference()), tmp_path / "sip.fits", wcs=distorted)
+    stored = celestial_wcs(fits.getheader(path, "DIFF"))
+    # 1e-7 degree is 0.0004 arcsec; the distortion here is about 1.5 arcsec
+    assert np.allclose(
+        stored.all_pix2world(5, 300, 0), distorted.all_pix2world(5, 300, 0), rtol=0, atol=1e-7
+    )
 
 
 def test_the_scale_error_does_not_charge_the_sky():
