@@ -288,12 +288,40 @@ A job runs these steps on its inputs, reference first:
 3. Detect and fit the sources of each image, inside the cutout if one is set.
 4. Link detections across dates into candidate tracks, with a motion fit and
    review flags.
-5. Publish the detections, tracks and run manifest in one transaction, only
-   while the lease is still held.
+5. For each target that passes every difference gate, subtract the reference
+   and group the significant pixels into signed residuals.
+6. Publish the detections, tracks, difference images, residuals and run
+   manifest in one transaction, only while the lease is still held.
 
 The manifest is `<run-store>/<lease token>/run_manifest.json`, recorded as a
 `run_manifest` artifact with its SHA-256. It holds the job's execution
 signature, input hashes, parameters, decisions and results.
+
+**Difference mode** (decision D2). A closed gate never fails the job: direct
+tracking stands on its own, no difference is stored for that target, and the
+manifest's `differences` entry gives the reason in `refused_by`. The gates run
+in this order:
+
+| `refused_by` starts with | Gate |
+| --- | --- |
+| `suitability:` | A1: same detector and calibration, matching passbands, enough usable shared sky |
+| `coverage:` | the cutout lies fully inside both images |
+| `alignment:` | A11: held-out stars line up |
+| `psf_match:` | Task 14: star shapes and fluxes match |
+| `input_uncertainty:` | both matched images carry variance |
+| `noise:` | Tasks 16 and 17: blank-sky median, scatter and tails |
+
+A pair that passes stores `difference_<input order>.fits` as a
+`difference_fits` artifact (difference, variance and valid mask) and its
+residuals as `difference_residual` rows: positive where the target is
+brighter. Each residual links to the epoch detections at its position.
+Residuals never enter tracks. `quality_flags` is a bitmask of `ResidualFlag`
+(`residuals.py`): 1 image edge, 2 beside a masked pixel, 4 single pixel,
+8 opposite sign next to it. `signed_flux` stays null because the flux of a
+residual is not measured yet.
+
+The API does not serve residuals or the refusal reason yet; read them from the
+database and the manifest.
 
 | Code | State | Meaning |
 | --- | --- | --- |
@@ -304,8 +332,9 @@ signature, input hashes, parameters, decisions and results.
 | `UNREADABLE_INPUT` | `rejected` | a stored file is not a usable Level 2 product |
 | `INPUT_NOT_AVAILABLE` | `rejected` | fewer than two inputs, or one has no stored SHA-256 |
 | `INPUT_CHANGED` | `failed` | a stored file no longer matches its SHA-256 |
-| `LOCAL_STORAGE_ERROR` | `retrying`, then `failed` | a stored file could not be read, or the manifest could not be written |
+| `LOCAL_STORAGE_ERROR` | `retrying`, then `failed` | a stored file could not be read, or a result file could not be written |
 | `ATTEMPT_LIMIT` | `failed` | three attempts used |
 
-`tests/test_comparison_worker_integration.py` runs whole jobs on fixtures and
-on the DR1 Ophelia pair.
+`tests/test_comparison_worker_integration.py` runs whole jobs on fixtures, on
+the DR1 Ophelia pair (refused by A1) and, with `SPHEREX_M101_DR1_DIR` set, on a
+December 2025 M101 pair that passes every gate.

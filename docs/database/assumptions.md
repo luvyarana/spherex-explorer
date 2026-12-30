@@ -20,7 +20,7 @@ to check).
 | A3 | The FITS header and WCS behind `fits_uri` never change after ingest | **Partly verified** | A given product file should not change, but SPHEREx data are reprocessed: we hold l2b-v20 and DR1 l2b-v27 products. With A2 as above, a reissue is a new `OBSERVATION`, and v2's `sha256` column detects a changed file |
 | A4 | Pixel coordinates are zero-based on the image's native grid | **Verified** | [Task 5](../research/task-05-wcs-findings.md): FITS `CRPIX` 1020.5 is zero-based 1019.5; tested in `tests/test_wcs.py` |
 | A5 | `significance = flux / flux_uncertainty` | Decision | Change only if another statistic is adopted |
-| A6 | Job `parameters` is an opaque JSON snapshot | Decision | v2 also records the residual sign convention (B minus scaled A) there |
+| A6 | Job `parameters` is an opaque JSON snapshot | Decision | The residual sign convention (B minus scaled A) is in the run manifest and the difference FITS header |
 | A7 | Track motion is a stored fit result in arcsec per hour | Decision | v2 adds its uncertainty and fit quality; values go stale if membership changes |
 | A8 | A detection belongs to one job and one input; a track may mix jobs | Decision | Unchanged |
 | A9 | `match_score` is not a function of `match_distance` alone | **Open** | Depends on the association method in task 21 |

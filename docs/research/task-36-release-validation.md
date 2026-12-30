@@ -135,3 +135,37 @@ PYTHONPATH=workers/reduction python -m scripts.validate_ophelia_direct_track \
 
 - **Supported:** FITS ingestion, WCS & spherical footprint persistence, quality masking & preprocessing, direct source detection, synthetic injection, cross-epoch association & provisional 2-epoch motion fitting, calibrated forced photometry / spectra / light curves, PostgreSQL ingest worker lifecycle, FastAPI read/ingest/review endpoints.
 - **Unsupported / Blocked:** Difference-image significance on `passband_mismatch` or failed alignment/PSF gates (disabled by design); automated worker execution of `comparison` and `measurement` jobs (blocked on A25).
+
+---
+
+## December M101 pairs in the comparison worker (2026-12-30)
+
+Decision D2 asks for this record when a pair passes every gate. It replaces
+the first refusals in the table under "December M101 difference gates" for the
+0223/0306 pair: Task 14 gained its pixel kernel and error terms after those
+runs, and the pair now passes.
+
+The worker's own code (`difference_mode.py` at `e85d4b7`, pipeline 0.1.0) ran
+on square cutouts centred at ICRS (210.8023°, 54.3489°), with the FITS files
+and SHA-256 values listed above. Star residuals are the held-out stars after
+the A11 shift, in pixels.
+
+| Reference / target | Apart | Cutout | First refusal | Stars | Median | p95 | Blank-sky median Z | Scatter Z | Residuals at 5σ |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0223_1D2 / 0306_1D2 | 8.1 h | 20′ | `alignment:too_few_stars` | 5 | 0.053 | 0.114 | | | |
+| 0223_1D2 / 0306_1D2 | 8.1 h | 30′ | none | 16 | 0.046 | 0.189 | 0.037 | 0.967 | 0 |
+| 0223_1D2 / 0306_1D2 | 8.1 h | 40′ | none | 28 | 0.049 | 0.162 | 0.011 | 0.957 | 1 |
+| 0005_1D2 / 0129_1D2 | 94.5 h | 20′ | `alignment:too_few_stars` | 2 | 0.077 | 0.119 | | | |
+| 0005_1D2 / 0129_1D2 | 94.5 h | 30′ | `psf_match:too_few_stars` | 10 | 0.072 | 0.232 | | | |
+| 0005_1D2 / 0129_1D2 | 94.5 h | 40′ | `coverage:incomplete_cutout` | | | | | | |
+
+The one residual is a single pixel at Z = +5.9 with the spike flag. It is not a
+source: the reference has a lone pixel at -10.6 sigma there, and the target
+shows plain sky (0.6 sigma).
+
+**Open point for release.** The A11 gate limits the robust scatter to 0.10
+pixel. Decision D3 limits the median to 0.10 and the 95th percentile to 0.25
+pixel, so a pair can open the gate and still miss D3. The same pair does so in
+the runner's 400-pixel box (30 stars, median 0.061, p95 0.267). Both cutouts
+that pass above meet D3. With about 30 stars, the 95th percentile rests on one
+or two of them.
