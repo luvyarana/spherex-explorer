@@ -2,9 +2,34 @@
 
 ### Academic Project 
 
-**Current status:** The repository includes a React/Vite scaffold, locked Python dependencies, the nine-entity SQL schema, and automated checks. The API has a minimal health stub. Scientific processing, ORM models, and migrations are planned.
+**Current status:** Working, in development towards the Classical V1 release. The pipeline reads real SPHEREx images, detects and measures sources, links them across dates into candidate tracks, and fits their motion. A REST API, two PostgreSQL-backed workers and a React web app are built around it. See [what works today](#what-works-today) for what is ready and what is not.
 
 An astronomical image-analysis system designed to identify and track potential moving celestial objects across multiple observations.
+
+---
+
+## What Works Today
+
+| Area | State |
+| --- | --- |
+| Reading SPHEREx Level 2 FITS images: quality flags, variance, sky positions, times, local wavelength | Working |
+| Source detection, with positions and brightness from PSF fitting | Working |
+| Linking detections across dates into candidate tracks, with a motion fit and review flags | Working |
+| Aperture and forced photometry in µJy, spectra, light curves, variability test | Working as library code; no job stores the results yet |
+| Difference imaging | Working; runs only for image pairs that pass every quality gate |
+| Ingest worker: download a product from IRSA by its URL, verify it and index it | Working |
+| Comparison worker: run tracking and difference imaging as a queued job | Working when run by hand; the deployed app cannot start these jobs yet |
+| Measurement worker | Not built yet |
+| REST API: observations, sources, tracks, reviews, provenance, job status, ingest | Working; comparison and measurement submissions still answer 503 in the deployed app |
+| Web app: observation search on a sky map, candidate track view, spectrum and light-curve view | Working; no image comparison viewer yet, and the spectrum and light-curve view needs stored measurements |
+
+**Evidence so far**
+
+- **Detection:** in the [injection study](docs/research/task-20-initial-detection.md) on four real frames, the threshold used by comparison jobs (signal-to-noise 8) recovered 99% of isolated sources injected at signal-to-noise 10, and 98% of those with a close companion. At signal-to-noise 6 it recovers only about 9%, so faint sources are missed.
+- **Motion:** two real images of the asteroid Ophelia give 23.30 arcsec per hour, against 23.28 from the MOST ephemeris. The track was [seeded from the known position](docs/research/task-36-release-validation.md), so this checks the measurement, not a blind search.
+- **Difference imaging:** one real pair of M101 images, 8 hours apart, [passes every gate](docs/research/task-36-release-validation.md); the other pairs checked are refused with a reason.
+
+How often the tracks found in a real field are true moving objects has not been measured yet. Methods and limits are in the [whitepaper](docs/research/classical-v1-whitepaper.md).
 
 ---
 
@@ -33,7 +58,7 @@ This project aims to develop an algorithmic pipeline that analyses multiple suit
 
 ## Data Source and Background
 
-The project is intended to work with suitable publicly available astronomical observations, with NASA's SPHEREx mission as the current data context. The selected observations must be verified for their suitability for source detection and motion tracking.
+The project works with public Level 2 images from NASA's SPHEREx mission. Every pair of images is checked for its suitability before it is compared.
 
 FITS (Flexible Image Transport System) is a standard astronomical file format used to store image data and associated metadata. Metadata such as coordinate information, observation identifiers, and timestamps—where available—is important when comparing images and estimating apparent motion.
 
@@ -43,25 +68,22 @@ FITS (Flexible Image Transport System) is a standard astronomical file format us
 
 ---
 
-## Proposed Workflow
+## How It Works
 
-1. **Discover and retrieve data** — Find suitable observations from supported astronomical archives and retrieve the relevant files.
-2. **Load observations** — Read FITS image data and inspect the associated headers and metadata.
-3. **Preprocess images** — Examine image quality and apply appropriate background or noise handling when required.
-4. **Detect sources** — Identify potential astronomical sources and estimate their positions.
-5. **Align observations** — Use coordinate metadata and reproject images onto a common grid when necessary for meaningful comparison.
-6. **Match detections** — Associate detections that may represent the same source across different observations.
-7. **Identify motion candidates** — Look for sources whose measured positions change across observations.
-8. **Estimate trajectories** — Use positions and observation times, when available, to estimate apparent motion.
-9. **Visualize and review** — Display astronomical images, detections, comparisons, and candidate tracks so results can be inspected.
-
-The precise algorithms and processing steps will be finalized as the data and implementation are validated.
+1. **Ingest** — Download a product from IRSA by its URL, check it, and store its metadata, checksum and sky footprint.
+2. **Check suitability** — Decide separately whether a pair can be browsed, tracked, measured or differenced, with a reason for each refusal.
+3. **Preprocess** — Mask unusable pixels and subtract the sky background.
+4. **Detect and measure** — Find sources above a signal-to-noise threshold, then fit each one for its position and brightness.
+5. **Link across dates** — Set stationary sources aside and join the rest into candidate tracks with a constant-motion fit.
+6. **Difference, where allowed** — Align the images, match their star shapes and brightness, subtract, and keep the significant changes. If any gate fails, step 5 stands on its own and the reason is recorded.
+7. **Record** — Save the results with a manifest of input hashes, parameters and code version.
+8. **Review** — Inspect candidate tracks, and accept or reject them through the API.
 
 ---
 
 ## Technology Stack
 
-> **Status:** Finalised for Version 1. The tables describe the intended stack and its implementation status.
+> **Status:** Finalised for Version 1. The reasons behind the main choices are in the [Classical V1 decisions](docs/architecture/v1-decisions.md).
 >
 > **Machine learning is excluded from Version 1.** No ML frameworks, model directories, or training pipelines will be introduced in the current scope.
 >
@@ -72,53 +94,52 @@ The precise algorithms and processing steps will be finalized as the data and im
 | Technology | Version | Purpose | Status |
 | --- | --- | --- | --- |
 | Python | 3.12 | Primary language for scientific processing and backend development | Pinned in `.python-version` |
-| Astropy | — | FITS file reading, astronomical metadata, WCS coordinate handling | Locked dependency |
-| NumPy | — | Multidimensional numerical array operations on image data | Locked dependency |
-| SciPy | — | Numerical and statistical operations | Locked dependency |
-| Photutils | — | Astronomical source detection and aperture photometry | Locked dependency |
-| OpenCV | — | Image processing and object grouping | Planned |
-| Matplotlib | — | Scientific visualisation and figure generation | Planned |
-| Reproject | — | WCS-based image alignment across observation epochs *(conditional — applied only when scientifically appropriate)* | Not installed: Task 13 resamples with its own bilinear code. Add with `uv add reproject` if a later task needs it |
+| Astropy | — | FITS file reading, astronomical metadata, WCS coordinate handling | In use |
+| NumPy | — | Multidimensional numerical array operations on image data | In use |
+| SciPy | — | Pixel grouping, filtering and statistics | In use |
+| Photutils | — | Star finding, PSF fitting and centroids | In use |
+
+OpenCV, Matplotlib and Reproject are not used: SciPy groups the pixels, the web app draws its own plots, and image alignment has its own bilinear resampling.
 
 ### Backend
 
 | Technology | Purpose | Status |
 | --- | --- | --- |
-| FastAPI | REST API framework — exposes endpoints between frontend and processing pipeline | Health endpoint stub |
-| Pydantic | Request and response schema validation | Planned |
-| Uvicorn | ASGI server for FastAPI | Planned |
+| FastAPI | REST API for observations, jobs, sources, tracks and reviews | In use |
+| Pydantic | Request and response schema validation | In use |
+| Uvicorn | ASGI server for FastAPI | In use |
+| asyncpg | PostgreSQL access from the API and the workers | In use |
+| Docker Compose | Runs the database, the API with the web app, and the ingest worker | In use |
 
 ### Frontend
 
 | Technology | Purpose | Status |
 | --- | --- | --- |
-| React.js | Component-based user interface framework | Scaffolded |
+| React.js | Component-based user interface framework | In use |
 | JavaScript (ES6+) | Frontend application language *(TypeScript is not used)* | In use |
-| Vite | Development server and production bundler | Configured |
+| Vite | Development server and production bundler | In use |
 | CSS3 | Styling and responsive layouts | In use |
-| Fetch API | HTTP communication with the FastAPI backend | Planned |
+| Fetch API | HTTP communication with the FastAPI backend | In use |
 | Aladin Lite | Interactive sky visualisation *(future evaluation — not part of V1 scope)* | Future |
 
 ### Database
 
 | Technology | Purpose | Status |
 | --- | --- | --- |
-| PostgreSQL | Persistent storage for observations, detections, candidates, and processing jobs | SQL schema and CI tests |
-| SQLAlchemy | Python ORM and query layer | Planned |
-| Alembic | Database schema migration management | Planned |
+| PostgreSQL 17 | Stores observations, detections, tracks, measurements and reviews, and serves as the job queue | In use: 14 tables, schema v2.2 |
 
-### Archive Access *(as needed)*
+Schema changes are versioned SQL files, tested in CI for upgrade and rollback. SQLAlchemy, Alembic, Celery and Redis are not part of V1.
 
-| Technology | Purpose | Status |
-| --- | --- | --- |
-| PyVO / Astroquery | Discovering and retrieving data from IRSA and other astronomical archives | Future — decision deferred until archive interface is tested |
+### Archive Access
+
+Products are downloaded over HTTPS from IRSA by their exact URL, with size limits, retries and a stored SHA-256. Searching the archive from the app is not built; PyVO or Astroquery may be used for that later.
 
 ### Testing
 
 | Technology | Scope | Status |
 | --- | --- | --- |
-| Pytest | Scientific package and dependency smoke tests | Configured |
-| HTTPX | Async HTTP client for FastAPI endpoint testing | Planned |
+| Pytest | More than 500 tests of the science code, API, workers and database, including real SPHEREx images | In use |
+| HTTPX | Calls the API in tests and the demo script | In use |
 | Vitest | Frontend unit tests | Planned |
 | React Testing Library | React component testing | Planned |
 
@@ -131,22 +152,17 @@ The precise algorithms and processing steps will be finalized as the data and im
 
 ### Why This Stack?
 
-Python 3.12 with Astropy, NumPy, SciPy, Photutils, and OpenCV provides a production-grade classical scientific processing foundation. FastAPI offers a modern, high-performance Python API layer. React.js with Vite gives a responsive, component-driven web interface without the overhead of TypeScript or a heavier framework. PostgreSQL with SQLAlchemy and Alembic provides structured, queryable storage for scientific results. Reproject is not installed: Task 13 alignment resamples with its own bilinear code, and Reproject can be added if a later task needs it.
+Astropy, NumPy, SciPy and Photutils cover the classical scientific processing. FastAPI validates every request and documents the API. React with Vite gives a small, component-based web interface. PostgreSQL holds both the results and the job queue, so there is one service to run and back up.
 
 ---
 
-## Expected Outputs
+## Outputs
 
-Depending on the selected observations and the final implementation, the system is intended to provide:
-
-- Detected sources for each observation.
-- Matches between sources in different observations.
-- Candidate moving objects with measured positions.
-- Estimated apparent trajectories for candidates with sufficient observations.
-- Interactive astronomical image views and plots for inspecting detections and candidate tracks.
-- Results that can be reviewed alongside the methods, data, and limitations used to produce them.
-
-These are intended outputs, not claims of validated detection performance. Actual results and evaluation metrics should be reported after testing.
+- Detected sources in each observation, with position, brightness and uncertainties.
+- Candidate moving objects, with their motion, fit quality and review flags.
+- Difference images and their significant changes, for pairs that pass every gate.
+- Spectra and light curves with units, gaps and upper limits. They can be computed today; storing them waits for the measurement worker.
+- A manifest for each comparison run, tracing its results to input files, parameters and code.
 
 ---
 
@@ -156,7 +172,7 @@ These are intended outputs, not claims of validated detection performance. Actua
 - Tracking quality depends on the suitability of the observations and the availability of reliable metadata and timestamps.
 - Noise, artifacts, overlapping sources, and imperfect image alignment can cause missed detections or false positives.
 - A candidate identified by the system is not automatically a confirmed celestial object and may require further validation.
-- The final algorithms, dataset selection, and evaluation criteria will depend on testing and the characteristics of the available data.
+- Release thresholds are fixed in the [Classical V1 decisions](docs/architecture/v1-decisions.md). The release itself has not been signed off.
 
 ---
 
@@ -164,26 +180,27 @@ These are intended outputs, not claims of validated detection performance. Actua
 
 ```text
 spherex-explorer/
-├── apps/web/                         React and Vite frontend scaffold
-├── services/api/                     API service and minimal health stub
-├── workers/reduction/                Python scientific processing package
-├── packages/contracts/               Shared contracts placeholder
-├── infra/                            Infrastructure placeholder
+├── apps/web/                         React web app: sky map, track view, source measurements
+├── services/api/                     FastAPI service and its PostgreSQL adapters
+├── workers/reduction/                Science package and the ingest and comparison workers
 ├── docs/
-│   ├── architecture/                 Project layout and component responsibilities
-│   └── database/                     V1 SQL schema, ER design, and schema tests
-├── tests/                            Python smoke tests
-│   └── fixtures/                     Reserved for tiny synthetic FITS fixtures
+│   ├── architecture/                 Project layout and V1 decisions
+│   ├── database/                     SQL schema (v1 to v2.2), ER design and schema tests
+│   └── research/                     Findings and validation record for each task
+├── scripts/                          Validation studies, benchmark and demo
+├── tests/                            Python tests and shared synthetic fixtures
+├── infra/                            Database set-up for Docker Compose
 ├── data/                             Ignored local data, with directory markers
-├── scripts/                          Development utilities placeholder
+├── packages/contracts/               Shared contracts placeholder
+├── Dockerfile, docker-compose.yml    Database, API with web app, and ingest worker
 ├── .github/workflows/ci.yml          Python, frontend, and database checks
-├── .python-version                   Python version used by the project
-├── pyproject.toml                     Python project and tool configuration
-└── uv.lock                           Locked Python dependencies
+├── pyproject.toml, uv.lock           Python project and locked dependencies
+└── .python-version                   Python version used by the project
 ```
 
-See the [architecture guide](docs/architecture/project-structure.md) and the
-[database schema documentation](docs/database/README.md).
+See the [API and worker guide](services/api/README.md), the
+[database schema documentation](docs/database/README.md) and the
+[architecture guide](docs/architecture/project-structure.md).
 
 ## Development Checks
 
@@ -206,8 +223,9 @@ npm run format:check
 npm run build
 ```
 
-Database schema validation runs against PostgreSQL in CI. Follow the
-[database instructions](docs/database/README.md) to run it locally.
+Tests that need PostgreSQL or real SPHEREx images are skipped unless their
+environment variables are set. CI runs the schema tests on PostgreSQL 17. Follow the
+[database instructions](docs/database/README.md) to run them locally.
 
 ---
 
@@ -224,9 +242,9 @@ Database schema validation runs against PostgreSQL in CI. Follow the
 
 ## Academic Project Note
 
-This project investigates an algorithmic approach to detecting and tracking potential moving objects in astronomical image data. The technology stack and workflow described here represent the current plan and will be refined as the implementation and experimental findings progress.
+This project investigates an algorithmic approach to detecting and tracking potential moving objects in astronomical image data. Known limits are recorded with each finding in [docs/research](docs/research/).
 
-- **Status:** In development — project structure established
+- **Status:** In development — science pipeline, API and web app working; V1 release not yet signed off
 - **Project type:** Academic Project (AP)
 - **Scientific processing:** Python 3.12 (classical algorithms only; no machine learning in V1)
 - **Web application:** React.js / JavaScript / FastAPI
