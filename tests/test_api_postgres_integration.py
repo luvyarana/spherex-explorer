@@ -283,6 +283,11 @@ def test_api_adapters_end_to_end_against_postgres():
         assert r_sub.status_code == 202
         extra_jobs.append(r_sub.json()["job_id"])
         assert client.get(r_sub.json()["status_url"]).json()["state"] == "queued"
+
+        # a finished comparison lists each of its tracks once
+        done = client.get(f"/v1/jobs/{ids['job'][1]}").json()
+        assert done["output_track_ids"] == [str(moving), str(unflagged)]
+        assert done["output_observation_ids"] == []
         assert (
             client.post(
                 "/v1/comparisons",

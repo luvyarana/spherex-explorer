@@ -14,9 +14,9 @@ route returns 503 until its service is configured.
 by public job UUID. It checks access through the supplied callback before
 querying. A `retrying` job will be claimed again by a worker. For a
 succeeded ingest job it returns the published observation's public UUID in
-`output_observation_ids`; `stage`, `output_source_ids` and
-`output_track_ids` stay empty until comparison and measurement jobs exist
-(A25).
+`output_observation_ids`, and for a succeeded comparison job the public
+UUIDs of its candidate tracks in `output_track_ids`. `stage` and
+`output_source_ids` stay empty until measurement jobs exist (A25).
 
 The API's dependencies (FastAPI, Pydantic, asyncpg, Uvicorn, and httpx for
 tests) are part of the locked project environment:
@@ -112,8 +112,8 @@ of waiting work still gets its job back. The limit is soft: a burst of
 different requests can overshoot it by its size.
 
 Production does not wire this service yet, so these routes still return
-503 there. That changes when the worker runs comparison and measurement
-jobs.
+503 there. The comparison worker below already runs queued comparison jobs;
+measurement jobs have no worker yet.
 
 `GET /v1/observations` accepts a sky cone, timezone-aware `start` and `end`,
 `band`, `product`, `limit` and `offset`. The injected `observation_search`
@@ -201,8 +201,8 @@ The lease and attempt token let workers reclaim expired work and prevent
 stale attempts from publishing results. Task 31 owns the claim, heartbeat
 and retry implementation.
 
-The status adapter returns output observation IDs only for succeeded
-ingest jobs, so a queued job with an early input link reports none.
+The status adapter returns output IDs only for succeeded jobs, so a queued
+job with an early input link reports none.
 
 ### Run the ingest worker locally
 
@@ -260,12 +260,52 @@ readiness probe.
 Task 31 owns the PostgreSQL job queue lifecycle (`FOR UPDATE SKIP LOCKED` claims,
 lease/heartbeat renewal, stale-worker fencing, retry/error classification, and
 atomic publication) and `ingest` worker execution (`job_type = 'ingest'`).
-A24 governs the schema/persistence lease and publication contract. Classical
-worker execution for `comparison` and `measurement` jobs belongs to A25 and is
-not claimed by `ingest_worker`.
+A24 governs the schema/persistence lease and publication contract. The queue
+code is shared (`job_queue.py`), and each worker claims one job type:
+`ingest_worker` never claims a `comparison` or `measurement` job (A25).
 
 `tests/test_ingest_worker_integration.py` covers concurrent claims, lease
 expiry and reclaim, stale-worker fencing, heartbeat renewal, error
 classification by HTTP code, the attempt limit, atomic publication
 rollback, download clean-up, the poll loop surviving an unexpected error and
 the liveness probe. CI runs it against PostgreSQL 17.
+
+### Run the comparison worker locally (A25)
+
+```sh
+uv run python -m spherex_reduction.comparison_worker /path/to/run-store
+```
+
+It needs the same `SPHEREX_DATABASE_URL`, and it reads each input from the
+path stored at ingest, so it must see the ingest worker's storage directory.
+`--once` processes at most one job. The lease, heartbeat, poll interval and
+three-attempt limit are the ingest worker's defaults.
+
+A job runs these steps on its inputs, reference first:
+
+1. Check every file against the SHA-256 stored at ingest.
+2. Check that each target can be tracked against the reference (A1).
+3. Detect and fit the sources of each image, inside the cutout if one is set.
+4. Link detections across dates into candidate tracks, with a motion fit and
+   review flags.
+5. Publish the detections, tracks and run manifest in one transaction, only
+   while the lease is still held.
+
+The manifest is `<run-store>/<lease token>/run_manifest.json`, recorded as a
+`run_manifest` artifact with its SHA-256. It holds the job's execution
+signature, input hashes, parameters, decisions and results.
+
+| Code | State | Meaning |
+| --- | --- | --- |
+| an A1 reason, such as `NO_VARIANCE` or `NO_OVERLAP` | `rejected` | a target cannot be tracked against the reference |
+| `TIME_SPAN_TOO_LONG` | `rejected` | the inputs span more than 120 h, the longest checked for straight-line motion |
+| `TOO_MANY_SOURCES` | `rejected` | too many source pairs to link; request a smaller cutout |
+| `NO_USABLE_SKY` | `rejected` | an image has no usable sky pixels to measure its background |
+| `UNREADABLE_INPUT` | `rejected` | a stored file is not a usable Level 2 product |
+| `INPUT_NOT_AVAILABLE` | `rejected` | fewer than two inputs, or one has no stored SHA-256 |
+| `INPUT_CHANGED` | `failed` | a stored file no longer matches its SHA-256 |
+| `LOCAL_STORAGE_ERROR` | `retrying`, then `failed` | a stored file could not be read, or the manifest could not be written |
+| `ATTEMPT_LIMIT` | `failed` | three attempts used |
+
+`tests/test_comparison_worker_integration.py` runs whole jobs on fixtures and
+on the DR1 Ophelia pair.

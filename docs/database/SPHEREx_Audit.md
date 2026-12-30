@@ -27,7 +27,7 @@ Scope: `SPHEREx_ER.mmd`, `SPHEREx_ER_Diagram.svg`, `schema.sql`, `SPHEREx_ER_Des
 - Stated the diagram's drawn minimum cardinalities separately from what SQL enforces (job → inputs, track → members).
 - Avoided hidden FDs (`artifact_type → mime_type`, `match_distance → match_score`) by not adding those columns, and recorded the condition under which they would break 3NF.
 - Fixed test suite defects: replaced dummy `SELECT 1` queries in Test 21 and Test 42 with actual active DDL/DML assertions, and added an explicit `DO` block raising an exception on any test failure to ensure `psql` exits with a non-zero exit code.
-- Modernized `check_consistency.py`: removed hardcoded sandbox socket paths (`/home/claude/pgtest_sock`), added Unique Constraint (UK) catalog checking, added safe path resolution, and introduced static offline parsing against `schema.sql`.
+- Modernized `check_consistency.py`: removed hardcoded sandbox socket paths, added Unique Constraint (UK) catalog checking, added safe path resolution, and introduced static offline parsing against `schema.sql`.
 
 ## 3. Remaining assumptions
 

@@ -1,5 +1,6 @@
 """Review evidence for provisional and ambiguous Task 21 tracks."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
@@ -15,6 +16,12 @@ class TrackQualityFlag(StrEnum):
     MISSING_EPOCHS = "missing_epochs"
     COMPETING_DETECTIONS = "competing_detections"
     LOW_SEED_SIGNIFICANCE = "low_seed_significance"  # no member pair clears the floor by 4 sigma
+
+
+def quality_mask(flags: Iterable[TrackQualityFlag]) -> int:
+    """The ``candidate_track.quality_flags`` bitmask: bit i is the i-th flag above."""
+    order = list(TrackQualityFlag)
+    return sum(1 << order.index(flag) for flag in set(flags))
 
 
 @dataclass(frozen=True)

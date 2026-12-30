@@ -100,6 +100,8 @@ def _background_flux_variance(model, x, y, fit_size, mask, variance, annulus) ->
     reach = int(np.ceil(annulus[1])) + 1  # a cutout, not the whole image
     y0, y1 = max(cy - reach, 0), min(cy + reach + 1, ny)
     x0, x1 = max(cx - reach, 0), min(cx + reach + 1, nx)
+    if y0 >= y1 or x0 >= x1:  # the fit drifted off the image
+        return None
     gy, gx = np.mgrid[y0:y1, x0:x1]
     r = np.hypot(gx - x, gy - y)
     ring = (r >= annulus[0]) & (r <= annulus[1]) & ~mask[y0:y1, x0:x1]
