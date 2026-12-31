@@ -59,9 +59,15 @@ def pixel_to_sky(wcs: WCS, x, y) -> SkyCoord:
 
 
 def sky_to_pixel(wcs: WCS, sky: SkyCoord) -> tuple[np.ndarray, np.ndarray]:
-    """Convert sky coordinates to zero-based pixel positions ``(x, y)``."""
+    """Convert sky coordinates to zero-based pixel positions ``(x, y)``.
+
+    A position the image cannot see gives NaN. Far from the image the SIP inversion
+    can diverge, and the projection puts the opposite point of the sky on the image;
+    both would return a plausible pixel, so each result is mapped back and compared.
+    """
     x, y = wcs.world_to_pixel(sky.icrs)
-    return np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    found = pixel_to_sky(wcs, x, y).separation(sky).arcsec < 1
+    return np.where(found, x, np.nan), np.where(found, y, np.nan)
 
 
 def round_trip_error_pix(wcs: WCS, x, y) -> np.ndarray:

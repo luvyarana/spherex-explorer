@@ -169,6 +169,16 @@ def test_no_coverage_has_distinct_reason(science_frame, x):
     assert error.value.reason is ApertureReason.NO_COVERAGE
 
 
+def test_the_opposite_point_of_the_sky_has_no_coverage(science_frame):
+    observation = read_observation(science_frame().path)
+    here = pixel_to_sky(celestial_wcs(observation.science_header), 16, 16)
+    opposite = here.directional_offset_by(0 * u.deg, 180 * u.deg)
+
+    with pytest.raises(ApertureError) as error:
+        measure_aperture(observation, opposite, radius=2, annulus=(4, 6))
+    assert error.value.reason is ApertureReason.NO_COVERAGE
+
+
 @pytest.mark.parametrize("invalid", ["radii", "flags", "unit"])
 def test_invalid_input_has_distinct_reason(science_frame, invalid):
     observation = read_observation(science_frame().path)
