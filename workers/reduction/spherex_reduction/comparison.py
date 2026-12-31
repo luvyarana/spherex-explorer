@@ -16,7 +16,8 @@ field most two-image tracks are chance pairs of unrelated sources.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from math import sqrt
 from pathlib import Path
@@ -208,16 +209,25 @@ def detect_epochs(inputs: Sequence[JobInput], cutout: Cutout | None) -> tuple[Ep
     )
 
 
+@contextmanager
+def usable_product(archive_id: str) -> Iterator[None]:
+    """Reject the job when a file is not a usable Level 2 product."""
+    try:
+        yield
+    except JobRejected:
+        raise  # already says what is wrong
+    except (KeyError, ValueError, OSError) as error:
+        if getattr(error, "errno", None) is not None:
+            raise  # a disk fault; Astropy's format errors carry no errno
+        raise JobRejected("UNREADABLE_INPUT", f"{archive_id}: {error}") from error
+
+
 def summarize_inputs(inputs: Sequence[JobInput]) -> list[ExposureSummary]:
     """Read what A1 needs from each file, or reject an unusable product."""
     summaries = []
     for item in inputs:
-        try:
+        with usable_product(item.archive_id):
             summaries.append(summarize_exposure(item.path, archive_id=item.archive_id))
-        except (KeyError, ValueError, OSError) as error:
-            if getattr(error, "errno", None) is not None:
-                raise  # a disk fault; Astropy's format errors carry no errno
-            raise JobRejected("UNREADABLE_INPUT", f"{item.archive_id}: {error}") from error
     return summaries
 
 
