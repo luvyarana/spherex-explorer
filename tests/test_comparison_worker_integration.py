@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 from conftest import EAST_ARCSEC_PER_DAY, job_input
 
-from spherex_reduction import comparison_worker, job_queue
+from spherex_reduction import comparison_worker, job_queue, job_run
 from spherex_reduction.persistence import (
     ComparisonInput,
     ObservationRow,
@@ -221,7 +221,7 @@ def test_a_worker_that_lost_its_lease_publishes_nothing(queue, moving_field, tmp
             )
             return await original(db, job_id, token)
 
-        monkeypatch.setattr(comparison_worker, "lock_active", reclaimed_first)
+        monkeypatch.setattr(job_run, "lock_active", reclaimed_first)
         assert await comparison_worker.run_once(q.db, tmp_path / "out")
         row = await q.job(job)
         assert (row["status"], row["reason_code"]) == ("running", None)
@@ -239,7 +239,7 @@ def test_a_failed_publication_leaves_no_partial_results(queue, moving_field, tmp
         async def broken(*_args, **_kwargs):
             raise RuntimeError("fixture")
 
-        monkeypatch.setattr(comparison_worker, "insert_artifact", broken)
+        monkeypatch.setattr(job_run, "insert_artifact", broken)
         with pytest.raises(RuntimeError, match="fixture"):
             await comparison_worker.run_once(q.db, tmp_path / "out")
         assert await q.count("detection", job) == 0
