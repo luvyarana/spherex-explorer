@@ -18,9 +18,9 @@ An astronomical image-analysis system designed to identify and track potential m
 | Aperture and forced photometry in µJy, spectra, light curves, variability test | Working; measurement jobs store aperture and forced photometry, while passband grouping and the variability test are library code |
 | Difference imaging | Working; runs only for image pairs that pass every quality gate |
 | Ingest worker: download a product from IRSA by its URL, verify it and index it | Working |
-| Comparison worker: run tracking and difference imaging as a queued job | Working when run by hand; the deployed app cannot start these jobs yet |
-| Measurement worker: measure a source, position or track in every image and store the result | Working when run by hand; the deployed app cannot start these jobs yet |
-| REST API: observations, sources, tracks, reviews, provenance, job status, ingest | Working; comparison and measurement submissions still answer 503 in the deployed app |
+| Comparison worker: run tracking and difference imaging as a queued job | Working; started by hand, not yet part of Docker Compose |
+| Measurement worker: measure a source, position or track in every image and store the result | Working; started by hand, not yet part of Docker Compose |
+| REST API: observations, sources, tracks, reviews, provenance, job status, and submitting ingest, comparison and measurement jobs | Working |
 | Web app: observation search on a sky map, candidate track view, spectrum and light-curve view | Working; no image comparison viewer yet, and the spectrum and light-curve view needs stored measurements |
 
 **Evidence so far**
