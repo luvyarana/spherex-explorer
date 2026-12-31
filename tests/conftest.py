@@ -1,8 +1,13 @@
 """Shared seeded SPHEREx FITS fixtures."""
 
+import asyncio
 import hashlib
+import json
+import os
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -11,9 +16,16 @@ from astropy.io import fits
 from astropy.wcs import WCS
 
 from spherex_reduction.comparison import JobInput
+from spherex_reduction.persistence import (
+    ComparisonInput,
+    ObservationRow,
+    insert_comparison,
+    insert_observation,
+)
 from spherex_reduction.synthetic import inject_epoch
 from spherex_reduction.wcs import celestial_wcs, pixel_to_sky
 
+DSN = "SPHEREX_TEST_DATABASE_URL"
 STARS = ((8, 8), (24, 9))
 MOVER_START = (9, 20)
 EAST_ARCSEC_PER_DAY = -36.0  # 1.5 arcsec per hour to the west, 6 pixels a day
@@ -191,3 +203,108 @@ def differenceable_pair(tmp_path_factory):
         ).writeto(path)
         inputs.append(job_input(path))
     return inputs
+
+
+@pytest.fixture
+def queue():
+    """Run a scenario against the test database, then remove what it stored."""
+    dsn = os.environ.get(DSN)
+    if not dsn:
+        pytest.skip("set SPHEREX_TEST_DATABASE_URL to a disposable PostgreSQL v2.2 database")
+    import asyncpg
+
+    class Queue:
+        def __init__(self, db):
+            self.db, self.jobs, self.observations = db, [], []
+
+        async def store(self, inputs):
+            """Store the inputs under fresh archive IDs; return their observation IDs."""
+            band = await self.db.fetchval("SELECT band_id FROM spectral_band LIMIT 1")
+            ids = []
+            for order, item in enumerate(inputs):
+                row = ObservationRow(
+                    f"{item.archive_id}_{uuid4().hex}",
+                    band,
+                    datetime(2025, 8, 1, tzinfo=UTC) + timedelta(days=order),
+                    120.0,
+                    30.0,
+                    "spectral_image",
+                    str(item.path),
+                    "dr1",
+                    item.sha256,
+                )
+                ids.append(await insert_observation(self.db, row))
+            self.observations += ids
+            return ids
+
+        async def submit(self, inputs, request=None):
+            """Store the inputs and queue one comparison of them."""
+            ids = [ComparisonInput(i) for i in await self.store(inputs)]
+            job = await insert_comparison(self.db, ids, request or {})
+            self.jobs.append(job)
+            return job
+
+        async def submit_measurement(self, observations, **request):
+            """Queue one measurement of stored observations."""
+            job = await self.db.fetchval(
+                "INSERT INTO comparison_job (job_type, parameters) "
+                "VALUES ('measurement', $1::jsonb) RETURNING job_id",
+                json.dumps({"aperture_radius_pix": 2.5} | request),
+            )
+            await self.db.executemany(
+                "INSERT INTO comparison_input (job_id, observation_id, input_order) "
+                "VALUES ($1, $2, $3)",
+                [(job, i, order) for order, i in enumerate(observations, start=1)],
+            )
+            self.jobs.append(job)
+            return job
+
+        async def job(self, job_id):
+            return await self.db.fetchrow(
+                "SELECT status, reason_code, error_message, attempt_count, lease_token, public_id "
+                "FROM comparison_job WHERE job_id = $1",
+                job_id,
+            )
+
+        async def count(self, table, job_id):
+            return await self.db.fetchval(f"SELECT count(*) FROM {table} WHERE job_id = $1", job_id)
+
+    def run(scenario):
+        async def main():
+            db = await asyncpg.connect(dsn)
+            queue = Queue(db)
+            try:
+                await db.execute(
+                    "UPDATE comparison_job SET status = 'failed', reason_code = 'TEST_ISOLATION', "
+                    "lease_token = NULL, lease_expires_at = NULL WHERE job_type <> 'ingest' "
+                    "AND status IN ('queued', 'retrying', 'running')"
+                )
+                return await scenario(queue)
+            finally:
+                sources = await db.fetch(
+                    "DELETE FROM source_measurement WHERE job_id = ANY($1::bigint[]) "
+                    "RETURNING source_id",
+                    queue.jobs,
+                )
+                await db.execute(
+                    "DELETE FROM source WHERE source_id = ANY($1::bigint[])",
+                    [row["source_id"] for row in sources],
+                )
+                await db.execute(
+                    "DELETE FROM candidate_track WHERE track_id IN (SELECT track_id "
+                    "FROM track_detection JOIN detection USING (detection_id) "
+                    "WHERE job_id = ANY($1::bigint[]))",
+                    queue.jobs,
+                )
+                await db.execute(
+                    "DELETE FROM comparison_job WHERE job_id = ANY($1::bigint[])", queue.jobs
+                )
+                await db.execute(
+                    "DELETE FROM observation WHERE observation_id = ANY($1::bigint[])",
+                    queue.observations,
+                )
+                await db.close()
+
+        return asyncio.run(main())
+
+    return run
