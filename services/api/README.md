@@ -112,8 +112,11 @@ retrying, new work gets 429 `QUEUE_FULL` with `Retry-After: 60`. A repeat
 of waiting work still gets its job back. The limit is soft: a burst of
 different requests can overshoot it by its size.
 
-Production does not wire this service yet, so these routes still return
-503 there. The comparison and measurement workers below run the queued jobs.
+`production.py` wires this service: the tokens in `SPHEREX_INGEST_TOKENS` may
+queue all three kinds of job, and other callers get 401. Docker Compose runs
+only the ingest worker so far, so start the comparison and measurement workers
+below by hand; until then their jobs stay `queued`. `GET /v1/health` reports
+the ingest worker only.
 
 `GET /v1/observations` accepts a sky cone, timezone-aware `start` and `end`,
 `band`, `product`, `limit` and `offset`. The injected `observation_search`

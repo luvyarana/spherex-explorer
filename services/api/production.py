@@ -6,7 +6,7 @@ Environment:
 
 - ``SPHEREX_DATABASE_URL``: PostgreSQL DSN, schema v2.2 (required).
 - ``SPHEREX_INGEST_TOKENS``: comma-separated SHA-256 hex digests of bearer
-  tokens allowed to queue ingest jobs.
+  tokens allowed to queue jobs of every kind: ingest, comparison, measurement.
 - ``SPHEREX_REVIEWERS``: comma-separated ``<sha256 hex>:<identity>`` pairs
   allowed to review any track.
 - ``SPHEREX_WEB_DIST``: built web app served at ``/`` (optional).
@@ -33,6 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from services.api.candidate_store import PostgresCandidateRead
 from services.api.ingest_store import PostgresIngestSubmission
 from services.api.job_status import PostgresJobStatus
+from services.api.job_submission import PostgresJobSubmission
 from services.api.main import create_app
 from services.api.observation_search import PostgresObservationSearch
 from services.api.provenance import PostgresProvenance
@@ -110,7 +111,7 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
     reviewers = parse_reviewers(env.get("SPHEREX_REVIEWERS", ""))
     pool = LazyPool(dsn)
 
-    async def authorize_ingest(_request, authorization):
+    async def authorize_job(_request, authorization):
         if not bearer_match(authorization, ingest_tokens):
             raise unauthenticated()
 
@@ -143,7 +144,11 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
             "postgresql": lambda: pool.fetchval("SELECT true"),
             "worker": lambda: _worker_probe(pool),
         },
-        submissions=PostgresIngestSubmission(pool.acquire, authorize_ingest),
+        submissions=PostgresIngestSubmission(
+            pool.acquire,
+            authorize_job,
+            other_submissions=PostgresJobSubmission(pool.acquire, authorize_job),
+        ),
         job_status=PostgresJobStatus(pool, public),
         observation_search=PostgresObservationSearch(pool, observation_scope),
         source_search=PostgresSourceSearch(pool, source_scope),

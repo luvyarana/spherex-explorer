@@ -7,9 +7,11 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
+from conftest import DSN, job_input
 from fastapi.testclient import TestClient
 
 from services.api.production import build_app, parse_ingest_tokens, parse_reviewers
+from spherex_reduction import measurement_worker
 from spherex_reduction.ingest_worker import WORKER_APPLICATION_NAME
 
 UNREACHABLE = "postgresql://nobody@127.0.0.1:1/none"
@@ -48,6 +50,13 @@ def test_writes_without_configured_tokens_are_refused():
             "/v1/observations/ingest", json={"archive_url": url}, headers=headers
         )
         assert response.status_code == 401
+        inputs = [{"observation_id": str(uuid4()), "order": order} for order in (1, 2)]
+        for route, body in (
+            ("comparisons", {"algorithm_profile": "validated-v1"}),
+            ("measurements", {"source_id": str(uuid4()), "aperture_radius_pix": 2.5}),
+        ):
+            response = client.post(f"/v1/{route}", json={"inputs": inputs, **body}, headers=headers)
+            assert response.status_code == 401
 
 
 def test_production_wiring_against_postgres():
@@ -123,3 +132,59 @@ def test_production_wiring_against_postgres():
 
     if job:
         asyncio.run(cleanup())
+
+
+def test_a_submitted_measurement_reaches_the_spectrum_route(queue, science_frame, tmp_path):
+    token = uuid4().hex
+    app = build_app(
+        {
+            "SPHEREX_DATABASE_URL": os.environ.get(DSN, UNREACHABLE),
+            "SPHEREX_INGEST_TOKENS": digest(token),
+        }
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+
+    async def scenario(q):
+        [stored] = await q.store([job_input(science_frame().path)])
+        observation = await q.db.fetchval(
+            "SELECT public_id FROM observation WHERE observation_id = $1", stored
+        )
+        one = {"observation_id": str(observation), "order": 1}
+        other = {"observation_id": str(uuid4()), "order": 2}
+
+        def submit(client, route, **body):
+            return client.post(f"/v1/{route}", json=body, headers=headers)
+
+        with TestClient(app) as client:
+            refused = await asyncio.to_thread(
+                submit, client, "comparisons", inputs=[one, other], algorithm_profile="validated-v1"
+            )
+            assert refused.status_code == 409
+            assert refused.json()["detail"]["code"] == "INPUT_NOT_AVAILABLE"
+
+            position = {"ra_deg": 120.0, "dec_deg": 30.0}
+            accepted = await asyncio.to_thread(
+                submit,
+                client,
+                "measurements",
+                inputs=[one],
+                position=position,
+                aperture_radius_pix=2.5,
+            )
+            assert accepted.status_code == 202
+            job = accepted.json()
+            q.jobs.append(
+                await q.db.fetchval(
+                    "SELECT job_id FROM comparison_job WHERE public_id = $1::uuid", job["job_id"]
+                )
+            )
+            assert await measurement_worker.run_once(q.db, tmp_path / "out")
+            done = (await asyncio.to_thread(client.get, job["status_url"])).json()
+            assert done["state"] == "succeeded"
+            [source] = done["output_source_ids"]
+            spectrum = await asyncio.to_thread(client.get, f"/v1/sources/{source}/spectrum")
+            [sample] = spectrum.json()["samples"]
+            assert sample["status"] == "measured"
+            assert sample["flux_uncertainty_ujy"] > 0
+
+    queue(scenario)
