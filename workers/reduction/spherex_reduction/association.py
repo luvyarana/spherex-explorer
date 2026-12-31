@@ -39,7 +39,7 @@ from astropy.time import Time
 from scipy.spatial import cKDTree
 
 from .epoch_detections import ARCSEC_PER_RAD, EpochDetection, east_north_frame
-from .footprint import unit_vectors
+from .footprint import ra_dec, unit_vectors
 
 #: 3 sigma for one degree of freedom per axis pair (2-D chi-square, ~99%).
 STATIONARY_CHI2 = 11.8
@@ -111,6 +111,13 @@ class TangentPlane:
         v = unit_vectors(d.ra_deg, d.dec_deg)
         w = v @ self.centre
         return np.array([v @ self.east, v @ self.north]) / w * ARCSEC_PER_RAD
+
+    def sky(self, xy: np.ndarray) -> tuple[float, float]:
+        """RA and Dec (deg) of an offset in arcsec, the inverse of ``xy``."""
+        east, north = np.asarray(xy, dtype=float) / ARCSEC_PER_RAD
+        v = self.centre + east * self.east + north * self.north
+        ra, dec = ra_dec(v / np.linalg.norm(v))
+        return float(ra), float(dec)
 
 
 def hours_between(d: EpochDetection, t0: EpochDetection) -> float:

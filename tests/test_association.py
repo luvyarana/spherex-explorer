@@ -12,7 +12,7 @@ import pytest
 from astropy.coordinates import SkyCoord
 from astropy.time import Time
 
-from spherex_reduction.association import RateWindow, associate
+from spherex_reduction.association import RateWindow, TangentPlane, associate
 from spherex_reduction.epoch_detections import EpochDetection
 from spherex_reduction.track_quality import MemberDiagnostic, TrackQualityFlag, assess_track
 
@@ -438,3 +438,12 @@ def test_four_sigma_removes_almost_all_false_tracks_in_stationary_controls():
         confident_fields += any(t.high_confidence for t in tracks)
     assert false_fields >= 8  # about 3% of fields, as in A15
     assert confident_fields <= max(1, false_fields // 8)
+
+
+@pytest.mark.parametrize("centre", [(38.2, 12.2), (359.9999, 5.0), (10.0, 89.9999)])
+def test_a_tangent_plane_offset_maps_back_to_its_sky_position(centre):
+    plane = TangentPlane(*centre)
+    for offset in ([0.0, 0.0], [600.0, -300.0]):
+        ra, dec = plane.sky(np.array(offset))
+        assert 0 <= ra < 360
+        assert plane.xy(det(0, ra, dec, 0)) == pytest.approx(offset, abs=1e-4)
