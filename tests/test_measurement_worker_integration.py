@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 from conftest import DSN, job_input
 
+from services.api.job_status import PostgresJobStatus
 from spherex_reduction import comparison_worker, job_run, measurement_worker
 
 CENTRE = {"ra_deg": 120.0, "dec_deg": 30.0}
@@ -50,6 +51,16 @@ def test_a_position_gets_one_source_and_a_row_for_every_input(queue, science_fra
         assert (masked["value_status"], masked["flux"]) == ("masked", None)
         assert masked["quality_flags"] == 1 << 6
         assert (bare["value_status"], bare["uncertainty_status"]) == ("measured", "unavailable")
+
+        async def public(*_args):
+            return None
+
+        status = PostgresJobStatus(q.db, public)
+        done = await status.get_status((await q.job(job))["public_id"], None)
+        source = await q.db.fetchval(
+            "SELECT public_id FROM source WHERE source_id = $1", clear["source_id"]
+        )
+        assert (done.output_source_ids, done.output_track_ids) == ([source], [])
 
         [repeat], [other] = await rows_of(q, again), await rows_of(q, apart)
         assert {clear["source_id"], masked["source_id"], bare["source_id"]} == {repeat["source_id"]}
