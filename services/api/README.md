@@ -14,9 +14,10 @@ route returns 503 until its service is configured.
 by public job UUID. It checks access through the supplied callback before
 querying. A `retrying` job will be claimed again by a worker. For a
 succeeded ingest job it returns the published observation's public UUID in
-`output_observation_ids`, and for a succeeded comparison job the public
-UUIDs of its candidate tracks in `output_track_ids`. `stage` and
-`output_source_ids` stay empty until measurement jobs exist (A25).
+`output_observation_ids`, for a succeeded comparison job the public UUIDs of
+its candidate tracks in `output_track_ids`, and for a succeeded measurement
+of a source or position the source's public UUID in `output_source_ids`.
+`stage` stays empty.
 
 The API's dependencies (FastAPI, Pydantic, asyncpg, Uvicorn, and httpx for
 tests) are part of the locked project environment:
@@ -112,8 +113,7 @@ of waiting work still gets its job back. The limit is soft: a burst of
 different requests can overshoot it by its size.
 
 Production does not wire this service yet, so these routes still return
-503 there. The comparison worker below already runs queued comparison jobs;
-measurement jobs have no worker yet.
+503 there. The comparison and measurement workers below run the queued jobs.
 
 `GET /v1/observations` accepts a sky cone, timezone-aware `start` and `end`,
 `band`, `product`, `limit` and `offset`. The injected `observation_search`
@@ -270,6 +270,12 @@ classification by HTTP code, the attempt limit, atomic publication
 rollback, download clean-up, the poll loop surviving an unexpected error and
 the liveness probe. CI runs it against PostgreSQL 17.
 
+### Run the science workers locally (A25)
+
+`comparison_worker` and `measurement_worker` share `job_run.py`: it claims a
+job, keeps its lease, sorts refusals from faults and publishes everything in
+one transaction. Each worker adds its own science and its own rows.
+
 ### Run the comparison worker locally (A25)
 
 ```sh
@@ -338,3 +344,55 @@ database and the manifest.
 `tests/test_comparison_worker_integration.py` runs whole jobs on fixtures, on
 the DR1 Ophelia pair (refused by A1) and, with `SPHEREX_M101_DR1_DIR` set, on a
 December 2025 M101 pair that passes every gate.
+
+### Run the measurement worker locally (A25)
+
+```sh
+uv run python -m spherex_reduction.measurement_worker /path/to/run-store
+```
+
+It takes the same settings as the comparison worker. A job measures one target
+in every input and stores one `source_measurement` row per input:
+
+1. Check every file against the SHA-256 stored at ingest.
+2. Find the target. A `source_id` is measured at its stored position. A
+   `position` within 1 arcsec of a stored source is that source; otherwise a new
+   source is created when the job publishes. A `track_id` is refitted from its
+   stored detections and followed to each input's midpoint.
+3. Sum the pixels in the aperture, less the median of a sky annulus. A 2.5-pixel
+   aperture uses the annulus checked in A17 and A18, 5 to 9 pixels; a larger one
+   keeps the same 2.5-pixel gap and 4-pixel width.
+4. Publish the rows and the run manifest in one transaction.
+
+| `value_status` | Meaning |
+| --- | --- |
+| `measured` | signed flux in µJy, with its uncertainty when the file has usable variance |
+| `masked` | an unusable pixel in the aperture, or no usable sky in the annulus; no flux |
+| `no_coverage` | the aperture and annulus do not fit inside the image; no flux |
+
+A gap does not fail the job. `method` is `forced_fixed` for a source or position
+and `forced_track` for a track. `quality_flags` holds every FLAGS bit set inside
+the aperture, so a masked row shows why; bit names are in the file's header.
+
+The stored flux is the plain aperture sum. When a file carries its ePSF, the
+manifest adds the throughput and the corrected total flux. No upper limits are
+stored: when to report one is still open (A18), and a limit can be computed
+from the stored flux and uncertainty.
+
+`GET /v1/sources/{source_id}/spectrum` and `/light-curve` read the rows of a
+source. No route serves a track's rows yet; `export_measurements` exports them.
+
+| Code | State | Meaning |
+| --- | --- | --- |
+| `NOT_MEASURABLE` | `rejected` | an input has no usable FLAGS or calibrated unit |
+| `TARGET_NOT_AVAILABLE` | `rejected` | the source or track is no longer stored |
+| `TRACK_NOT_ELIGIBLE` | `rejected` | the track has fewer than two detections with sky positions |
+| `TIME_SPAN_TOO_LONG` | `rejected` | an input and the track's detections span more than 120 h |
+| `TRACK_POSITION_UNCERTAIN` | `rejected` | the predicted position is uncertain by more than half a pixel (1 sigma) |
+
+`UNREADABLE_INPUT`, `INPUT_NOT_AVAILABLE`, `INPUT_CHANGED`, `LOCAL_STORAGE_ERROR`
+and `ATTEMPT_LIMIT` mean the same as for a comparison job; here one input is enough.
+
+`tests/test_measurement_worker_integration.py` runs whole jobs on fixtures,
+follows a track found by a comparison job, and checks the A17 reference flux on
+the DR1 Ophelia image.
