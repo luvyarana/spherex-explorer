@@ -7,9 +7,9 @@ from conftest import EAST_ARCSEC_PER_DAY, MOVER_START, STARS, job_input
 from services.api.candidate_store import decode_quality_flags
 from spherex_reduction import comparison
 from spherex_reduction.comparison import (
-    ComparisonRejected,
     Cutout,
     InputChanged,
+    JobRejected,
     check_suitability,
     compare,
     detect_epochs,
@@ -37,7 +37,7 @@ def test_a_cutout_keeps_only_its_own_sources(moving_field):
 
 
 def test_unsuitable_inputs_are_rejected_with_the_a1_reason(moving_field):
-    with pytest.raises(ComparisonRejected) as refused:
+    with pytest.raises(JobRejected) as refused:
         check_suitability(summarize_inputs(moving_field((0, 1), omit=("VARIANCE",))), None)
     assert refused.value.code == "NO_VARIANCE"
 
@@ -48,7 +48,7 @@ def test_a_small_cutout_is_not_mistaken_for_missing_overlap(moving_field):
 
 
 def test_inputs_beyond_the_validated_time_span_are_rejected(moving_field):
-    with pytest.raises(ComparisonRejected) as refused:
+    with pytest.raises(JobRejected) as refused:
         check_suitability(summarize_inputs(moving_field((0, 6), mover_missing=(6,))), None)
     assert refused.value.code == "TIME_SPAN_TOO_LONG"
 
@@ -56,7 +56,7 @@ def test_inputs_beyond_the_validated_time_span_are_rejected(moving_field):
 def test_a_crowded_job_is_refused_before_fitting(moving_field, monkeypatch):
     inputs = moving_field((0, 1))
     monkeypatch.setattr(comparison, "MAX_SOURCE_PAIRS", 8)  # the field has 3 x 3
-    with pytest.raises(ComparisonRejected) as refused:
+    with pytest.raises(JobRejected) as refused:
         detect_epochs(inputs, None)
     assert refused.value.code == "TOO_MANY_SOURCES"
 
@@ -67,7 +67,7 @@ def test_changed_and_unreadable_files_are_told_apart(moving_field, tmp_path):
     item.path.write_bytes(b"not a FITS file")
     with pytest.raises(InputChanged):
         verify_input(item)
-    with pytest.raises(ComparisonRejected) as refused:
+    with pytest.raises(JobRejected) as refused:
         summarize_inputs([item])
     assert refused.value.code == "UNREADABLE_INPUT"
 

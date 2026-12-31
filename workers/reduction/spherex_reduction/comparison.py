@@ -16,7 +16,8 @@ field most two-image tracks are chance pairs of unrelated sources.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from math import sqrt
 from pathlib import Path
@@ -56,8 +57,8 @@ MAX_SOURCE_PAIRS = 500_000
 MIN_REGION_RADIUS_DEG = 3 / 60
 
 
-class ComparisonRejected(ValueError):
-    """The inputs cannot be compared; running the job again would not help."""
+class JobRejected(ValueError):
+    """The inputs cannot give the result asked for; running again would not help."""
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -119,13 +120,13 @@ def check_suitability(
         for item in decision.decisions:
             if item.capability is Capability.DIRECT_TRACKING and not item.allowed:
                 reasons = ", ".join(item.reasons)
-                raise ComparisonRejected(
+                raise JobRejected(
                     item.reasons[0].upper(), f"{' and '.join(decision.archive_ids)}: {reasons}"
                 )
     times = [summary.observation_time for summary in summaries]
     span = float((max(times) - min(times)).to_value("hour"))
     if span > MAX_SPAN_HOURS:
-        raise ComparisonRejected(
+        raise JobRejected(
             "TIME_SPAN_TOO_LONG",
             f"The inputs span {span:.0f} h; motion is validated up to {MAX_SPAN_HOURS:.0f} h.",
         )
@@ -192,11 +193,11 @@ def detect_epochs(inputs: Sequence[JobInput], cutout: Cutout | None) -> tuple[Ep
         try:
             found = find_peaks(read_observation(item.path), cutout)
         except ValueError as error:
-            raise ComparisonRejected("NO_USABLE_SKY", f"{item.archive_id}: {error}") from error
+            raise JobRejected("NO_USABLE_SKY", f"{item.archive_id}: {error}") from error
         pairs += len(found) * sum(map(len, peaks))
         peaks.append(found)
         if pairs > MAX_SOURCE_PAIRS:  # refuse before any of the slow fits
-            raise ComparisonRejected(
+            raise JobRejected(
                 "TOO_MANY_SOURCES", "Too many sources to link. Request a smaller cutout."
             )
     # Read again rather than hold up to 100 full images in memory.
@@ -208,16 +209,25 @@ def detect_epochs(inputs: Sequence[JobInput], cutout: Cutout | None) -> tuple[Ep
     )
 
 
+@contextmanager
+def usable_product(archive_id: str) -> Iterator[None]:
+    """Reject the job when a file is not a usable Level 2 product."""
+    try:
+        yield
+    except JobRejected:
+        raise  # already says what is wrong
+    except (KeyError, ValueError, OSError) as error:
+        if getattr(error, "errno", None) is not None:
+            raise  # a disk fault; Astropy's format errors carry no errno
+        raise JobRejected("UNREADABLE_INPUT", f"{archive_id}: {error}") from error
+
+
 def summarize_inputs(inputs: Sequence[JobInput]) -> list[ExposureSummary]:
     """Read what A1 needs from each file, or reject an unusable product."""
     summaries = []
     for item in inputs:
-        try:
+        with usable_product(item.archive_id):
             summaries.append(summarize_exposure(item.path, archive_id=item.archive_id))
-        except (KeyError, ValueError, OSError) as error:
-            if getattr(error, "errno", None) is not None:
-                raise  # a disk fault; Astropy's format errors carry no errno
-            raise ComparisonRejected("UNREADABLE_INPUT", f"{item.archive_id}: {error}") from error
     return summaries
 
 

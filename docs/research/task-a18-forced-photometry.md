@@ -105,3 +105,16 @@ Coverage was 968/1,024 (94.5%) per level at nominal 95% confidence.
 This matched-model test checks the correction and limit together on real
 backgrounds. It does not quantify ePSF mismatch, subpixel-phase variation
 (the grid uses integer pixel centers), or coverage on other exposures.
+
+## Measurement jobs (A25)
+
+`measurement.py` applies this photometry to every input of a queued job. It
+sets two rules for tracks. The inputs and the track's detections together may
+span at most 120 hours, the longest checked for straight-line motion. The
+predicted position must be known to half a pixel (1 sigma), so that the aperture
+holds the source. Neither rule corrects for trailing.
+
+Before this, a sky position the image could not see sometimes gave a pixel. On
+one DR1 image, 29 of 40,000 random sky positions fell on the image wrongly,
+about 50 degrees away, because the distortion inversion diverged. `sky_to_pixel`
+now maps each result back to the sky and returns no pixel when it does not match.

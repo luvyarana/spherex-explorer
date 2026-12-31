@@ -2,7 +2,7 @@
 
 ### Academic Project 
 
-**Current status:** Working, in development towards the Classical V1 release. The pipeline reads real SPHEREx images, detects and measures sources, links them across dates into candidate tracks, and fits their motion. A REST API, two PostgreSQL-backed workers and a React web app are built around it. See [what works today](#what-works-today) for what is ready and what is not.
+**Current status:** Working, in development towards the Classical V1 release. The pipeline reads real SPHEREx images, detects and measures sources, links them across dates into candidate tracks, and fits their motion. A REST API, three PostgreSQL-backed workers and a React web app are built around it. See [what works today](#what-works-today) for what is ready and what is not.
 
 An astronomical image-analysis system designed to identify and track potential moving celestial objects across multiple observations.
 
@@ -15,11 +15,11 @@ An astronomical image-analysis system designed to identify and track potential m
 | Reading SPHEREx Level 2 FITS images: quality flags, variance, sky positions, times, local wavelength | Working |
 | Source detection, with positions and brightness from PSF fitting | Working |
 | Linking detections across dates into candidate tracks, with a motion fit and review flags | Working |
-| Aperture and forced photometry in µJy, spectra, light curves, variability test | Working as library code; no job stores the results yet |
+| Aperture and forced photometry in µJy, spectra, light curves, variability test | Working; measurement jobs store aperture and forced photometry, while passband grouping and the variability test are library code |
 | Difference imaging | Working; runs only for image pairs that pass every quality gate |
 | Ingest worker: download a product from IRSA by its URL, verify it and index it | Working |
 | Comparison worker: run tracking and difference imaging as a queued job | Working when run by hand; the deployed app cannot start these jobs yet |
-| Measurement worker | Not built yet |
+| Measurement worker: measure a source, position or track in every image and store the result | Working when run by hand; the deployed app cannot start these jobs yet |
 | REST API: observations, sources, tracks, reviews, provenance, job status, ingest | Working; comparison and measurement submissions still answer 503 in the deployed app |
 | Web app: observation search on a sky map, candidate track view, spectrum and light-curve view | Working; no image comparison viewer yet, and the spectrum and light-curve view needs stored measurements |
 
@@ -161,8 +161,8 @@ Astropy, NumPy, SciPy and Photutils cover the classical scientific processing. F
 - Detected sources in each observation, with position, brightness and uncertainties.
 - Candidate moving objects, with their motion, fit quality and review flags.
 - Difference images and their significant changes, for pairs that pass every gate.
-- Spectra and light curves with units, gaps and upper limits. They can be computed today; storing them waits for the measurement worker.
-- A manifest for each comparison run, tracing its results to input files, parameters and code.
+- Spectra and light curves with units and gaps, stored by measurement jobs. Upper limits can be computed but are not stored yet.
+- A manifest for each comparison and measurement run, tracing its results to input files, parameters and code.
 
 ---
 
@@ -182,7 +182,7 @@ Astropy, NumPy, SciPy and Photutils cover the classical scientific processing. F
 spherex-explorer/
 ├── apps/web/                         React web app: sky map, track view, source measurements
 ├── services/api/                     FastAPI service and its PostgreSQL adapters
-├── workers/reduction/                Science package and the ingest and comparison workers
+├── workers/reduction/                Science package and the ingest, comparison and measurement workers
 ├── docs/
 │   ├── architecture/                 Project layout and V1 decisions
 │   ├── database/                     SQL schema (v1 to v2.2), ER design and schema tests

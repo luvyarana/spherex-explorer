@@ -6,98 +6,12 @@ import json
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
-from conftest import EAST_ARCSEC_PER_DAY, job_input
+from conftest import DSN, EAST_ARCSEC_PER_DAY, job_input
 
-from spherex_reduction import comparison_worker, job_queue
-from spherex_reduction.persistence import (
-    ComparisonInput,
-    ObservationRow,
-    insert_comparison,
-    insert_observation,
-)
-
-DSN = "SPHEREX_TEST_DATABASE_URL"
-
-
-@pytest.fixture
-def queue():
-    """Run a scenario against the test database, then remove what it stored."""
-    dsn = os.environ.get(DSN)
-    if not dsn:
-        pytest.skip("set SPHEREX_TEST_DATABASE_URL to a disposable PostgreSQL v2.2 database")
-    import asyncpg
-
-    class Queue:
-        def __init__(self, db):
-            self.db, self.jobs, self.observations = db, [], []
-
-        async def submit(self, inputs, request=None):
-            """Store the inputs under fresh archive IDs and queue one comparison."""
-            band = await self.db.fetchval("SELECT band_id FROM spectral_band LIMIT 1")
-            ids = []
-            for order, item in enumerate(inputs):
-                row = ObservationRow(
-                    f"{item.archive_id}_{uuid4().hex}",
-                    band,
-                    datetime(2025, 8, 1, tzinfo=UTC) + timedelta(days=order),
-                    120.0,
-                    30.0,
-                    "spectral_image",
-                    str(item.path),
-                    "dr1",
-                    item.sha256,
-                )
-                ids.append(await insert_observation(self.db, row))
-            self.observations += ids
-            job = await insert_comparison(self.db, [ComparisonInput(i) for i in ids], request or {})
-            self.jobs.append(job)
-            return job
-
-        async def job(self, job_id):
-            return await self.db.fetchrow(
-                "SELECT status, reason_code, error_message, attempt_count, lease_token, public_id "
-                "FROM comparison_job WHERE job_id = $1",
-                job_id,
-            )
-
-        async def count(self, table, job_id):
-            return await self.db.fetchval(f"SELECT count(*) FROM {table} WHERE job_id = $1", job_id)
-
-    def run(scenario):
-        async def main():
-            db = await asyncpg.connect(dsn)
-            queue = Queue(db)
-            try:
-                await db.execute(
-                    "UPDATE comparison_job SET status = 'failed', reason_code = 'TEST_ISOLATION', "
-                    "lease_token = NULL, lease_expires_at = NULL WHERE job_type = 'comparison' "
-                    "AND status IN ('queued', 'retrying', 'running')"
-                )
-                return await scenario(queue)
-            finally:
-                await db.execute(
-                    "DELETE FROM candidate_track WHERE track_id IN (SELECT track_id "
-                    "FROM track_detection JOIN detection USING (detection_id) "
-                    "WHERE job_id = ANY($1::bigint[]))",
-                    queue.jobs,
-                )
-                await db.execute(
-                    "DELETE FROM comparison_job WHERE job_id = ANY($1::bigint[])", queue.jobs
-                )
-                await db.execute(
-                    "DELETE FROM observation WHERE observation_id = ANY($1::bigint[])",
-                    queue.observations,
-                )
-                await db.close()
-
-        return asyncio.run(main())
-
-    return run
+from spherex_reduction import comparison_worker, job_queue, job_run
 
 
 def test_a_job_publishes_its_detections_track_and_manifest(queue, moving_field, tmp_path):
@@ -221,7 +135,7 @@ def test_a_worker_that_lost_its_lease_publishes_nothing(queue, moving_field, tmp
             )
             return await original(db, job_id, token)
 
-        monkeypatch.setattr(comparison_worker, "lock_active", reclaimed_first)
+        monkeypatch.setattr(job_run, "lock_active", reclaimed_first)
         assert await comparison_worker.run_once(q.db, tmp_path / "out")
         row = await q.job(job)
         assert (row["status"], row["reason_code"]) == ("running", None)
@@ -239,7 +153,7 @@ def test_a_failed_publication_leaves_no_partial_results(queue, moving_field, tmp
         async def broken(*_args, **_kwargs):
             raise RuntimeError("fixture")
 
-        monkeypatch.setattr(comparison_worker, "insert_artifact", broken)
+        monkeypatch.setattr(job_run, "insert_artifact", broken)
         with pytest.raises(RuntimeError, match="fixture"):
             await comparison_worker.run_once(q.db, tmp_path / "out")
         assert await q.count("detection", job) == 0

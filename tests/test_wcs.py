@@ -127,6 +127,18 @@ SAMPLE = os.environ.get("SPHEREX_SAMPLE_FITS")
 
 
 @pytest.mark.skipif(not SAMPLE, reason="set SPHEREX_SAMPLE_FITS to a SPHEREx Level 2 file")
+def test_a_diverged_inversion_never_lands_on_a_real_image():
+    wcs = celestial_wcs(fits.getheader(SAMPLE, "IMAGE"))
+    centre = SkyCoord(*wcs.wcs.crval, unit="deg")
+    angles, distances = np.meshgrid(np.arange(0, 360, 2), np.arange(10, 181, 2))
+    far = centre.directional_offset_by(angles.ravel() * u.deg, distances.ravel() * u.deg)
+    x, y = wcs.world_to_pixel(far)
+    assert np.any((x > 0) & (x < SIZE) & (y > 0) & (y < SIZE))  # Astropy alone is fooled
+    x, y = sky_to_pixel(wcs, far)
+    assert not np.any((x > 0) & (x < SIZE) & (y > 0) & (y < SIZE))
+
+
+@pytest.mark.skipif(not SAMPLE, reason="set SPHEREX_SAMPLE_FITS to a SPHEREx Level 2 file")
 def test_real_spherex_image():
     header = fits.getheader(SAMPLE, "IMAGE")
     wcs = celestial_wcs(header)
@@ -150,3 +162,10 @@ def test_observer_position_comes_from_the_geocentric_header_keywords():
     header["XYZ_SC_SYSTEM"] = "HELIOCENTER"  # another frame is not used
     assert observer_position_km(header) is None
     assert observer_position_km(fits.Header()) is None
+
+
+def test_the_opposite_side_of_the_sky_is_not_on_the_image(science_frame):
+    wcs = celestial_wcs(fits.getheader(science_frame().path, "IMAGE"))
+    x, y = sky_to_pixel(wcs, SkyCoord([120, 300], [30, -30], unit="deg"))
+    assert (x[0], y[0]) == pytest.approx((15.5, 15.5))
+    assert np.isnan([x[1], y[1]]).all()

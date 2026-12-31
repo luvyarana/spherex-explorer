@@ -45,7 +45,14 @@ class PostgresJobStatus:
                            WHERE d.job_id = j.job_id
                        )
                        ORDER BY t.track_id
-                   ) ELSE ARRAY[]::uuid[] END AS output_track_ids
+                   ) ELSE ARRAY[]::uuid[] END AS output_track_ids,
+                   CASE WHEN j.job_type = 'measurement' AND j.status = 'succeeded' THEN ARRAY(
+                       SELECT s.public_id
+                       FROM source s
+                       WHERE s.source_id IN (
+                           SELECT m.source_id FROM source_measurement m WHERE m.job_id = j.job_id
+                       )
+                   ) ELSE ARRAY[]::uuid[] END AS output_source_ids
             FROM comparison_job j
             WHERE j.public_id = $1
             """,
@@ -59,5 +66,6 @@ class PostgresJobStatus:
             reason_code=row["reason_code"],
             retryable=row["state"] == "retrying",
             output_observation_ids=row["output_observation_ids"],
+            output_source_ids=row["output_source_ids"],
             output_track_ids=row["output_track_ids"],
         )
