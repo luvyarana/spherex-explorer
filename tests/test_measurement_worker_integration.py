@@ -107,17 +107,12 @@ def test_refused_measurements_store_nothing(queue, science_frame, tmp_path):
             "INSERT INTO candidate_track DEFAULT VALUES RETURNING track_id, public_id"
         )
         try:
+            track = str(unfitted["public_id"])
             cases = [
-                (
-                    await q.submit_measurement([good], source_id=str(uuid4())),
-                    "TARGET_NOT_AVAILABLE",
-                ),
-                (
-                    await q.submit_measurement([good], track_id=str(unfitted["public_id"])),
-                    "TRACK_NOT_ELIGIBLE",
-                ),
-                (await q.submit_measurement([good, bare], position=CENTRE), "NOT_MEASURABLE"),
-                (await q.submit_measurement([], position=CENTRE), "INPUT_NOT_AVAILABLE"),
+                ([good], {"source_id": str(uuid4())}, "TARGET_NOT_AVAILABLE"),
+                ([good], {"track_id": track}, "TRACK_NOT_ELIGIBLE"),
+                ([good, bare], {"position": CENTRE}, "NOT_MEASURABLE"),
+                ([], {"position": CENTRE}, "INPUT_NOT_AVAILABLE"),
             ]
             sources = await q.db.fetchval("SELECT count(*) FROM source")
             for inputs, target, code in cases:
