@@ -15,6 +15,7 @@ from functools import partial
 from pathlib import Path
 
 from .comparison import JobInput, JobRejected
+from .job_queue import WORKER_NAMES
 from .job_run import (
     Publish,
     Work,
@@ -26,8 +27,6 @@ from .job_run import (
 )
 from .measurement import MeasurementResult, TrackMember, measure
 from .run_manifest import measurement_manifest
-
-WORKER_APPLICATION_NAME = "spherex-measurement-worker"
 
 #: A requested position this close to a stored source is that source: a sixth of a
 #: pixel, far below what SPHEREx can separate.
@@ -185,4 +184,4 @@ async def run_once(db, directory: Path, **timing: float) -> bool:
 
 
 if __name__ == "__main__":
-    worker_command(run_once, __doc__.splitlines()[0], WORKER_APPLICATION_NAME)
+    worker_command(run_once, __doc__.splitlines()[0], WORKER_NAMES["measurement"])

@@ -46,7 +46,7 @@ from services.api.review_auth import (
 from services.api.review_store import PostgresCandidateReview
 from services.api.source_science import PostgresSourceScience
 from services.api.source_search import PostgresSourceSearch
-from spherex_reduction.ingest_worker import worker_connected
+from spherex_reduction.job_queue import workers_connected
 
 
 class LazyPool:
@@ -167,4 +167,4 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
 
 async def _worker_probe(pool: LazyPool) -> bool:
     async with pool.acquire() as conn:
-        return await worker_connected(conn)
+        return await workers_connected(conn)

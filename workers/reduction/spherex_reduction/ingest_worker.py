@@ -20,25 +20,13 @@ from .job_queue import (
     DEFAULT_LEASE_SECONDS,
     DEFAULT_POLL_INTERVAL_SECONDS,
     MAX_ATTEMPTS,
+    WORKER_NAMES,
     claim,
     finish,
     lock_active,
     poll_jobs,
     run_with_heartbeat,
 )
-
-# Workers name their PostgreSQL connection so the API can see a live worker
-# even when the queue is empty (worker_connected).
-WORKER_APPLICATION_NAME = "spherex-ingest-worker"
-
-
-async def worker_connected(db) -> bool:
-    """True when at least one ingest worker holds a PostgreSQL connection."""
-    count = await db.fetchval(
-        "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1",
-        WORKER_APPLICATION_NAME,
-    )
-    return bool(count)
 
 
 async def run_once(
@@ -170,7 +158,7 @@ async def poll(
             lease_seconds=lease_seconds,
             heartbeat_interval=heartbeat_interval,
         ),
-        application_name=WORKER_APPLICATION_NAME,
+        application_name=WORKER_NAMES["ingest"],
         once=once,
         poll_interval=poll_interval,
     )

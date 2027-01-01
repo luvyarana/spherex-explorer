@@ -15,6 +15,7 @@ from astropy.io import fits
 from astropy.wcs import WCS
 
 from spherex_reduction import archive, ingest_worker, job_queue
+from spherex_reduction.job_queue import WORKER_NAMES, workers_connected
 
 
 def _require_db_url() -> str:
@@ -633,25 +634,22 @@ def test_the_poll_loop_survives_an_unexpected_error(monkeypatch, tmp_path):
     asyncio.run(scenario())
 
 
-def test_the_api_can_see_a_connected_worker():
+def test_workers_count_as_connected_only_when_every_kind_is():
     dsn = _require_db_url()
     import asyncpg
 
     async def scenario():
         observer = await asyncpg.connect(dsn)
+        workers, seen = [], [await workers_connected(observer)]
         try:
-            before = await ingest_worker.worker_connected(observer)
-            worker = await asyncpg.connect(
-                dsn, server_settings={"application_name": ingest_worker.WORKER_APPLICATION_NAME}
-            )
-            try:
-                during = await ingest_worker.worker_connected(observer)
-            finally:
-                await worker.close()
-            return before, during
+            for name in WORKER_NAMES.values():
+                workers.append(
+                    await asyncpg.connect(dsn, server_settings={"application_name": name})
+                )
+                seen.append(await workers_connected(observer))
         finally:
-            await observer.close()
+            for db in (*workers, observer):
+                await db.close()
+        return seen
 
-    before, during = asyncio.run(scenario())
-    assert during is True
-    assert before is False  # no worker connected in the test database beforehand
+    assert asyncio.run(scenario()) == [False, False, False, True]

@@ -16,12 +16,11 @@ from pathlib import Path
 
 from .comparison import ComparisonResult, Cutout, JobInput, compare
 from .difference_mode import PairDifference, difference_targets
+from .job_queue import WORKER_NAMES
 from .job_run import Publish, Work, job_identity, job_inputs, run_job, worker_command
 from .persistence import insert_artifact
 from .run_manifest import comparison_manifest
 from .track_quality import quality_mask
-
-WORKER_APPLICATION_NAME = "spherex-comparison-worker"
 
 _DETECTION_COLUMNS = (
     "plane_selector",
@@ -165,4 +164,4 @@ async def run_once(db, directory: Path, **timing: float) -> bool:
 
 
 if __name__ == "__main__":
-    worker_command(run_once, __doc__.splitlines()[0], WORKER_APPLICATION_NAME)
+    worker_command(run_once, __doc__.splitlines()[0], WORKER_NAMES["comparison"])

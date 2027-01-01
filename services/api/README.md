@@ -31,11 +31,11 @@ CI runs these on every push, and runs `tests/test_api_postgres_integration.py`
 against a throwaway PostgreSQL 17 database with schema v2.2.
 
 `create_app(probes=...)` accepts asynchronous boolean probes for PostgreSQL
-and a recent worker heartbeat. All must return `True` for
+and the workers. All must return `True` for
 `GET /v1/health` to return 200. Missing, false, failed or timed-out probes
 return 503. Probes run concurrently with a two-second timeout each. Responses
-contain coarse component states only. Production adapters are not yet wired,
-so the default service returns 503. Legacy `/health` reports process health.
+contain coarse component states only. Without probes the service returns 503;
+`production.py` supplies both. Legacy `/health` reports process health.
 
 Request bounds (100 inputs, 60 arcminute cutout width, 50 pixel aperture
 radius) are provisional resource limits requiring workflow review. They do
@@ -114,9 +114,8 @@ different requests can overshoot it by its size.
 
 `production.py` wires this service: the tokens in `SPHEREX_INGEST_TOKENS` may
 queue all three kinds of job, and other callers get 401. Docker Compose runs
-only the ingest worker so far, so start the comparison and measurement workers
-below by hand; until then their jobs stay `queued`. `GET /v1/health` reports
-the ingest worker only.
+the API with all three workers. Outside Compose, start each worker as shown
+below; a job with no worker stays `queued`.
 
 `GET /v1/observations` accepts a sky cone, timezone-aware `start` and `end`,
 `band`, `product`, `limit` and `offset`. The injected `observation_search`
@@ -194,6 +193,32 @@ reason code with nothing written, one job for repeated work until that job
 fails, and 429 on a full queue.
 
 
+## Run everything with Docker Compose (A25)
+
+Copy `.env.example` to `.env`, set the secrets, then:
+
+```sh
+SPHEREX_GIT_SHA=$(git rev-parse HEAD) docker compose up -d --build
+curl -s http://127.0.0.1:8000/v1/health
+```
+
+Health answers 200 once PostgreSQL and the three workers are connected.
+`SPHEREX_GIT_SHA` is built into the image and written to every run manifest;
+without it the manifest's `git_sha` is null.
+
+| Service | Runs | Files |
+| --- | --- | --- |
+| `api` | the API and the web app | none |
+| `worker` | ingest jobs | writes `/data/fits` |
+| `comparison-worker` | comparison jobs | reads `/data/fits`, writes `/data/runs` |
+| `measurement-worker` | measurement jobs | reads `/data/fits`, writes `/data/runs` |
+
+The science workers mount the FITS store read-only, so they cannot change an
+input.
+
+`scripts/run_pipeline_demo.py` takes two images through all three kinds of job
+over the API; see [the recorded run](../../docs/research/task-a25-pipeline-demo.md).
+
 ## PostgreSQL job dispatch
 
 PostgreSQL is the queue and the source of job state and typed error codes.
@@ -253,10 +278,12 @@ becomes a stored observation is kept; every other download (failed,
 refused, fenced, or a duplicate of an observation already stored) is
 removed when its attempt ends.
 
-**Liveness.** The worker names its PostgreSQL connection
-`spherex-ingest-worker`; `ingest_worker.worker_connected(db)` is true while
-one is connected, even with an empty queue, and is the API's `worker`
-readiness probe.
+**Liveness.** Each worker names its PostgreSQL connection, for example
+`spherex-ingest-worker` (`job_queue.WORKER_NAMES`).
+`job_queue.workers_connected(db)` is true while at least one worker of every
+kind is connected, even with an empty queue, and is the API's `worker`
+readiness probe. So `GET /v1/health` answers 503 when any kind of job would
+wait with nobody to run it.
 
 #### Task 31 scope boundary
 

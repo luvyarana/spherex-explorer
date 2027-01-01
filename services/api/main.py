@@ -118,7 +118,7 @@ def create_app(
     source_science: SourceScienceService | None = None,
     review_service: CandidateReviewService | None = None,
 ) -> FastAPI:
-    """Build an API; probes verify connectivity and a recent worker heartbeat."""
+    """Build an API; probes verify the database and the workers are connected."""
     checks = dict(probes or {})
     if set(checks) - set(COMPONENTS):
         raise ValueError("Unknown readiness component.")
