@@ -27,6 +27,7 @@ from services.api.job_status import PostgresJobStatus
 from services.api.job_submission import PostgresJobSubmission
 from services.api.main import create_app
 from services.api.observation_search import PostgresObservationSearch
+from services.api.production import build_app
 from services.api.provenance import PostgresProvenance
 from services.api.review_auth import ReviewerGrant, create_review_app
 from services.api.source_science import PostgresSourceScience
@@ -911,3 +912,71 @@ def test_a_full_queue_refuses_new_work_with_429_but_returns_waiting_work():
             _submission_service(dsn, max_waiting=0)
     finally:
         _with_db(dsn, _cleanup_submissions, [first, second], jobs)
+
+
+# Task 35: the deployed app's own wiring ---------------------------------------
+
+
+def _deployed(dsn, submit_token="", review_token=""):
+    def digest(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    return build_app(
+        {
+            "SPHEREX_DATABASE_URL": dsn,
+            "SPHEREX_INGEST_TOKENS": digest(submit_token) if submit_token else "",
+            "SPHEREX_REVIEWERS": f"{digest(review_token)}:reviewer" if review_token else "",
+        }
+    )
+
+
+async def _job_in_state(db, observation, state, reason):
+    lease = "gen_random_uuid(), now() + interval '1 hour'" if state == "running" else "NULL, NULL"
+    job = await db.fetchrow(
+        "INSERT INTO comparison_job (job_type, status, reason_code, lease_token, "
+        f"lease_expires_at) VALUES ('ingest', $1, $2, {lease}) RETURNING job_id, public_id",
+        state,
+        reason,
+    )
+    await db.execute(
+        "INSERT INTO comparison_input (job_id, observation_id, input_order) VALUES ($1, $2, 1)",
+        job["job_id"],
+        observation["observation_id"],
+    )
+    return str(job["public_id"])
+
+
+def test_every_job_state_is_readable_and_only_success_has_outputs():
+    dsn = _require_db_url()
+    observation = _with_db(dsn, _submission_observation, SUBMIT_T0, 210.80)
+    states = {
+        "queued": None,
+        "running": None,
+        "retrying": "ARCHIVE_UNAVAILABLE",
+        "succeeded": None,
+        "rejected": "NOT_A_FITS_PRODUCT",
+        "failed": "ATTEMPT_LIMIT",
+    }
+    jobs = []
+    try:
+        with TestClient(_deployed(dsn)) as client:
+            for state, reason in states.items():
+                jobs.append(_with_db(dsn, _job_in_state, observation, state, reason))
+                response = client.get(f"/v1/jobs/{jobs[-1]}")
+                assert response.status_code == 200
+                outputs = [str(observation["public_id"])] if state == "succeeded" else []
+                assert response.json() == {
+                    "job_id": jobs[-1],
+                    "state": state,
+                    "stage": None,
+                    "reason_code": reason,
+                    "retryable": state == "retrying",
+                    "output_observation_ids": outputs,
+                    "output_source_ids": [],
+                    "output_track_ids": [],
+                }
+            missing = client.get(f"/v1/jobs/{uuid4()}")
+            assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "JOB_NOT_FOUND")
+            assert client.get("/v1/jobs/not-a-uuid").status_code == 422
+    finally:
+        _with_db(dsn, _cleanup_submissions, [observation], jobs)
