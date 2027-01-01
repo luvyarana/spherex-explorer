@@ -18,8 +18,8 @@ An astronomical image-analysis system designed to identify and track potential m
 | Aperture and forced photometry in µJy, spectra, light curves, variability test | Working; measurement jobs store aperture and forced photometry, while passband grouping and the variability test are library code |
 | Difference imaging | Working; runs only for image pairs that pass every quality gate |
 | Ingest worker: download a product from IRSA by its URL, verify it and index it | Working |
-| Comparison worker: run tracking and difference imaging as a queued job | Working; started by hand, not yet part of Docker Compose |
-| Measurement worker: measure a source, position or track in every image and store the result | Working; started by hand, not yet part of Docker Compose |
+| Comparison worker: run tracking and difference imaging as a queued job | Working |
+| Measurement worker: measure a source, position or track in every image and store the result | Working |
 | REST API: observations, sources, tracks, reviews, provenance, job status, and submitting ingest, comparison and measurement jobs | Working |
 | Web app: observation search on a sky map, candidate track view, spectrum and light-curve view | Working; no image comparison viewer yet, and the spectrum and light-curve view needs stored measurements |
 
@@ -109,7 +109,7 @@ OpenCV, Matplotlib and Reproject are not used: SciPy groups the pixels, the web 
 | Pydantic | Request and response schema validation | In use |
 | Uvicorn | ASGI server for FastAPI | In use |
 | asyncpg | PostgreSQL access from the API and the workers | In use |
-| Docker Compose | Runs the database, the API with the web app, and the ingest worker | In use |
+| Docker Compose | Runs the database, the API with the web app, and the three workers | In use |
 
 ### Frontend
 
@@ -192,7 +192,7 @@ spherex-explorer/
 ├── infra/                            Database set-up for Docker Compose
 ├── data/                             Ignored local data, with directory markers
 ├── packages/contracts/               Shared contracts placeholder
-├── Dockerfile, docker-compose.yml    Database, API with web app, and ingest worker
+├── Dockerfile, docker-compose.yml    Database, API with web app, and the three workers
 ├── .github/workflows/ci.yml          Python, frontend, and database checks
 ├── pyproject.toml, uv.lock           Python project and locked dependencies
 └── .python-version                   Python version used by the project

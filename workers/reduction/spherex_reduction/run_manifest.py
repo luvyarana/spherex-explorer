@@ -38,7 +38,7 @@ def _header(
         "job_id": str(job_id),
         "execution_signature": execution_signature,
         "pipeline_version": __version__,
-        "git_sha": os.environ.get("SPHEREX_GIT_SHA"),  # null when the build does not set it
+        "git_sha": os.environ.get("SPHEREX_GIT_SHA") or None,  # null when the build does not set it
         "request": dict(request),
     }
 

@@ -7,7 +7,12 @@ from uuid import UUID, uuid4
 from spherex_reduction import __version__
 from spherex_reduction.comparison import compare
 from spherex_reduction.difference_mode import difference_targets
-from spherex_reduction.run_manifest import comparison_manifest, manifest_bytes
+from spherex_reduction.run_manifest import _header, comparison_manifest, manifest_bytes
+
+
+def test_a_build_without_a_commit_says_so(monkeypatch):
+    monkeypatch.setenv("SPHEREX_GIT_SHA", "")  # what Docker passes when the build sets none
+    assert _header(uuid4(), None, {})["git_sha"] is None
 
 
 def test_the_manifest_traces_a_run(moving_field, monkeypatch, tmp_path):

@@ -114,9 +114,8 @@ different requests can overshoot it by its size.
 
 `production.py` wires this service: the tokens in `SPHEREX_INGEST_TOKENS` may
 queue all three kinds of job, and other callers get 401. Docker Compose runs
-only the ingest worker so far, so start the comparison and measurement workers
-below by hand; until then their jobs stay `queued`. `GET /v1/health` reports
-the ingest worker only.
+the API with all three workers. Outside Compose, start each worker as shown
+below; a job with no worker stays `queued`.
 
 `GET /v1/observations` accepts a sky cone, timezone-aware `start` and `end`,
 `band`, `product`, `limit` and `offset`. The injected `observation_search`
@@ -193,6 +192,29 @@ and measurement submissions: inputs stored in request order, every 409
 reason code with nothing written, one job for repeated work until that job
 fails, and 429 on a full queue.
 
+
+## Run everything with Docker Compose (A25)
+
+Copy `.env.example` to `.env`, set the secrets, then:
+
+```sh
+SPHEREX_GIT_SHA=$(git rev-parse HEAD) docker compose up -d --build
+curl -s http://127.0.0.1:8000/v1/health
+```
+
+Health answers 200 once PostgreSQL and the three workers are connected.
+`SPHEREX_GIT_SHA` is built into the image and written to every run manifest;
+without it the manifest's `git_sha` is null.
+
+| Service | Runs | Files |
+| --- | --- | --- |
+| `api` | the API and the web app | none |
+| `worker` | ingest jobs | writes `/data/fits` |
+| `comparison-worker` | comparison jobs | reads `/data/fits`, writes `/data/runs` |
+| `measurement-worker` | measurement jobs | reads `/data/fits`, writes `/data/runs` |
+
+The science workers mount the FITS store read-only, so they cannot change an
+input.
 
 ## PostgreSQL job dispatch
 

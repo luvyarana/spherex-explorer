@@ -1,5 +1,19 @@
-# SPHEREx Explorer: PostgreSQL, the API with the web app, and the ingest worker.
-# Copy .env.example to .env, set the secrets, then: docker compose up -d --build
+# SPHEREx Explorer: PostgreSQL, the API with the web app, and the three workers.
+# Copy .env.example to .env, set the secrets, then:
+#   SPHEREX_GIT_SHA=$(git rev-parse HEAD) docker compose up -d --build
+
+x-app: &app
+  build:
+    context: .
+    args:
+      SPHEREX_GIT_SHA: ${SPHEREX_GIT_SHA:-}
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+x-worker-environment: &worker-environment
+  SPHEREX_DATABASE_URL: postgresql://spherex:${POSTGRES_PASSWORD}@db:5432/spherex
 
 services:
   db:
@@ -20,30 +34,40 @@ services:
     restart: unless-stopped
 
   api:
-    build: .
+    <<: *app
     environment:
       SPHEREX_DATABASE_URL: postgresql://spherex:${POSTGRES_PASSWORD}@db:5432/spherex
       SPHEREX_INGEST_TOKENS: ${SPHEREX_INGEST_TOKENS:-}
       SPHEREX_REVIEWERS: ${SPHEREX_REVIEWERS:-}
     ports:
       - "${SPHEREX_PORT:-8000}:8000"
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
 
+  # The ingest worker. It alone writes to the FITS store; the science workers
+  # read from it and keep their manifests and difference images in `runs`.
   worker:
-    build: .
+    <<: *app
     command: ["python", "-m", "spherex_reduction.ingest_worker", "/data/fits"]
-    environment:
-      SPHEREX_DATABASE_URL: postgresql://spherex:${POSTGRES_PASSWORD}@db:5432/spherex
+    environment: *worker-environment
     volumes:
       - fits:/data/fits
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
+
+  comparison-worker:
+    <<: *app
+    command: ["python", "-m", "spherex_reduction.comparison_worker", "/data/runs"]
+    environment: *worker-environment
+    volumes:
+      - fits:/data/fits:ro
+      - runs:/data/runs
+
+  measurement-worker:
+    <<: *app
+    command: ["python", "-m", "spherex_reduction.measurement_worker", "/data/runs"]
+    environment: *worker-environment
+    volumes:
+      - fits:/data/fits:ro
+      - runs:/data/runs
 
 volumes:
   pgdata:
   fits:
+  runs:
