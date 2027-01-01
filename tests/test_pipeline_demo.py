@@ -8,11 +8,13 @@ from pathlib import Path
 from uuid import uuid4
 
 import asyncpg
+import httpx
 import pytest
 from astropy.io import fits
 from conftest import DSN
 from fastapi.testclient import TestClient
 
+from scripts import run_pipeline_demo
 from scripts.run_pipeline_demo import DemoFailed, run_demo, summary
 from services.api.production import build_app
 from spherex_reduction import archive, comparison_worker, ingest_worker, measurement_worker
@@ -120,3 +122,14 @@ def test_the_demo_stops_with_the_reason_when_a_step_fails(deployment):
             run_demo(client, exposures, outside, pause=pause)
 
     deployment(use)
+
+
+def test_an_api_error_ends_the_command_without_a_traceback(monkeypatch):
+    def fails(client, *_args, **_options):
+        httpx.Response(500, request=httpx.Request("GET", "http://api/v1/jobs")).raise_for_status()
+
+    monkeypatch.setattr(run_pipeline_demo, "run_demo", fails)
+    monkeypatch.setenv("SPHEREX_TOKEN", "fixture")
+    monkeypatch.setattr("sys.argv", ["run_pipeline_demo"])
+    with pytest.raises(SystemExit, match="Demonstration stopped: .*500"):
+        run_pipeline_demo.main()
