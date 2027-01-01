@@ -31,6 +31,20 @@ from services.api.contracts import (
 COMPONENTS = ("postgresql", "worker")
 Probe = Callable[[], Awaitable[bool]]
 
+_REFUSALS = {
+    401: "Missing or unknown credentials",
+    403: "The credentials do not cover this resource",
+    404: "Not found, or not visible to the caller",
+    409: "Stored data cannot satisfy the request; `detail.code` says why",
+    429: "The job queue is full; retry after the `Retry-After` seconds",
+    503: "The service behind this route is not configured",
+}
+
+
+def _refusals(*codes: int) -> dict[int | str, dict[str, object]]:
+    """The OpenAPI entries of the refusals a route can answer with."""
+    return {code: {"description": _REFUSALS[code]} for code in codes}
+
 
 class SubmissionService(Protocol):
     """Authorize requests and return a job UUID only after transaction commit.
@@ -133,7 +147,7 @@ def create_app(
     @app.get(
         "/v1/observations",
         response_model=ObservationPage,
-        responses={503: {"description": "Observation search service unavailable"}},
+        responses=_refusals(503),
     )
     async def search_observations(
         query: Annotated[ObservationQuery, Query()],
@@ -143,21 +157,36 @@ def create_app(
             raise HTTPException(503, detail={"code": "OBSERVATION_SEARCH_UNAVAILABLE"})
         return await observation_search.search(query, authorization)
 
-    @app.post("/v1/observations/ingest", status_code=202, response_model=AcceptedJob)
+    @app.post(
+        "/v1/observations/ingest",
+        status_code=202,
+        response_model=AcceptedJob,
+        responses=_refusals(401, 403, 503),
+    )
     async def ingest_observation(
         payload: IngestRequest,
         authorization: Annotated[str | None, Header()] = None,
     ) -> AcceptedJob:
         return await submit("ingest", payload, authorization)
 
-    @app.post("/v1/comparisons", status_code=202, response_model=AcceptedJob)
+    @app.post(
+        "/v1/comparisons",
+        status_code=202,
+        response_model=AcceptedJob,
+        responses=_refusals(401, 403, 409, 429, 503),
+    )
     async def comparison(
         payload: ComparisonRequest,
         authorization: Annotated[str | None, Header()] = None,
     ) -> AcceptedJob:
         return await submit("comparison", payload, authorization)
 
-    @app.post("/v1/measurements", status_code=202, response_model=AcceptedJob)
+    @app.post(
+        "/v1/measurements",
+        status_code=202,
+        response_model=AcceptedJob,
+        responses=_refusals(401, 403, 409, 429, 503),
+    )
     async def measurement(
         payload: MeasurementRequest,
         authorization: Annotated[str | None, Header()] = None,
@@ -167,12 +196,7 @@ def create_app(
     @app.get(
         "/v1/jobs/{job_id}",
         response_model=JobStatus,
-        responses={
-            401: {"description": "Authentication required"},
-            403: {"description": "Access denied"},
-            404: {"description": "Job not found"},
-            503: {"description": "Job status service unavailable"},
-        },
+        responses=_refusals(401, 403, 404, 503),
     )
     async def read_job(
         job_id: UUID,
@@ -190,7 +214,7 @@ def create_app(
     @app.get(
         "/v1/sources",
         response_model=SourcePage,
-        responses={503: {"description": "Source search service unavailable"}},
+        responses=_refusals(503),
     )
     async def search_sources(
         query: Annotated[SourceQuery, Query()],
@@ -200,7 +224,11 @@ def create_app(
             raise HTTPException(503, detail={"code": "SOURCE_SEARCH_UNAVAILABLE"})
         return await source_search.search(query, authorization)
 
-    @app.get("/v1/provenance/{run_id}", response_model=RunProvenance)
+    @app.get(
+        "/v1/provenance/{run_id}",
+        response_model=RunProvenance,
+        responses=_refusals(401, 403, 404, 409, 503),
+    )
     async def read_provenance(
         run_id: UUID,
         authorization: Annotated[str | None, Header()] = None,
@@ -209,7 +237,7 @@ def create_app(
             raise HTTPException(503, detail={"code": "PROVENANCE_SERVICE_UNAVAILABLE"})
         return await provenance.get_provenance(run_id, authorization)
 
-    @app.get("/v1/candidates", response_model=CandidatePage)
+    @app.get("/v1/candidates", response_model=CandidatePage, responses=_refusals(503))
     async def search_candidates(
         query: Annotated[CandidateQuery, Query()],
         authorization: Annotated[str | None, Header()] = None,
@@ -218,7 +246,7 @@ def create_app(
             raise HTTPException(503, detail={"code": "CANDIDATE_SERVICE_UNAVAILABLE"})
         return await candidates.search(query, authorization)
 
-    @app.get("/v1/tracks/{track_id}", response_model=TrackDetail)
+    @app.get("/v1/tracks/{track_id}", response_model=TrackDetail, responses=_refusals(404, 503))
     async def read_track(
         track_id: UUID,
         authorization: Annotated[str | None, Header()] = None,
@@ -232,7 +260,11 @@ def create_app(
             raise HTTPException(500, detail={"code": "TRACK_ID_MISMATCH"})
         return track
 
-    @app.get("/v1/sources/{source_id}/spectrum", response_model=SourceSpectrum)
+    @app.get(
+        "/v1/sources/{source_id}/spectrum",
+        response_model=SourceSpectrum,
+        responses=_refusals(404, 503),
+    )
     async def read_spectrum(
         source_id: UUID,
         authorization: Annotated[str | None, Header()] = None,
@@ -246,7 +278,11 @@ def create_app(
             raise HTTPException(500, detail={"code": "SOURCE_ID_MISMATCH"})
         return result
 
-    @app.get("/v1/sources/{source_id}/lightcurve", response_model=SourceLightCurve)
+    @app.get(
+        "/v1/sources/{source_id}/lightcurve",
+        response_model=SourceLightCurve,
+        responses=_refusals(404, 503),
+    )
     async def read_light_curve(
         source_id: UUID,
         authorization: Annotated[str | None, Header()] = None,
@@ -264,12 +300,7 @@ def create_app(
         "/v1/candidates/{track_id}/reviews",
         response_model=CandidateReviewResult,
         status_code=201,
-        responses={
-            401: {"description": "Authentication required"},
-            403: {"description": "Reviewer access denied"},
-            404: {"description": "Candidate not found"},
-            503: {"description": "Review service unavailable"},
-        },
+        responses=_refusals(401, 403, 404, 503),
     )
     async def submit_candidate_review(
         track_id: UUID,

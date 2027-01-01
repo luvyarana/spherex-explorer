@@ -192,6 +192,19 @@ and measurement submissions: inputs stored in request order, every 409
 reason code with nothing written, one job for repeated work until that job
 fails, and 429 on a full queue.
 
+Its Task 35 tests use the deployed app's own wiring: all six job states, 401
+on every write route for missing, wrong or borrowed credentials, 422 for
+malformed requests with nothing written, and the queue limit. A valid token
+gets 422, not 401, for a malformed body; so does an anonymous caller, because
+the body is checked first.
+
+`tests/test_api_appendix_a.py` compares the OpenAPI document with plan
+Appendix A: the exact set of `/v1` routes, the success and refusal codes of
+each, and the fields the plan names. Three parts of Appendix A are not built:
+responses carry no `provenance_url`, `GET /v1/provenance/{run_id}` lists the
+inputs but not the manifest or other artifacts, and tracks carry no spectra,
+light curves or residual evidence.
+
 
 ## Run everything with Docker Compose (A25)
 

@@ -42,7 +42,7 @@ only then. The two images see it at slightly different wavelengths (1.253 and
 ## What the 152 tracks are
 
 They are not discoveries, and none of them is Ophelia. Ophelia moves about
-31 arcmin between these images, so it leaves the cutout. With only two images
+32 arcmin between these images, so it leaves the cutout. With only two images
 81 hours apart, any two detections that are not the same star can be joined by
 some allowed speed, and nothing is left to test the fit. That is why every
 such track is flagged `provisional`. Three or more images are needed to reject

@@ -27,6 +27,7 @@ from services.api.job_status import PostgresJobStatus
 from services.api.job_submission import PostgresJobSubmission
 from services.api.main import create_app
 from services.api.observation_search import PostgresObservationSearch
+from services.api.production import build_app
 from services.api.provenance import PostgresProvenance
 from services.api.review_auth import ReviewerGrant, create_review_app
 from services.api.source_science import PostgresSourceScience
@@ -909,5 +910,188 @@ def test_a_full_queue_refuses_new_work_with_429_but_returns_waiting_work():
             assert (again.status_code, again.json()["job_id"]) == (202, jobs[0])
         with pytest.raises(ValueError, match="max_waiting"):
             _submission_service(dsn, max_waiting=0)
+    finally:
+        _with_db(dsn, _cleanup_submissions, [first, second], jobs)
+
+
+# Task 35: the deployed app's own wiring ---------------------------------------
+
+
+def _deployed(dsn, submit_token="", review_token=""):
+    def digest(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    return build_app(
+        {
+            "SPHEREX_DATABASE_URL": dsn,
+            "SPHEREX_INGEST_TOKENS": digest(submit_token) if submit_token else "",
+            "SPHEREX_REVIEWERS": f"{digest(review_token)}:reviewer" if review_token else "",
+        }
+    )
+
+
+async def _job_in_state(db, observation, state, reason):
+    lease = "gen_random_uuid(), now() + interval '1 hour'" if state == "running" else "NULL, NULL"
+    job = await db.fetchrow(
+        "INSERT INTO comparison_job (job_type, status, reason_code, lease_token, "
+        f"lease_expires_at) VALUES ('ingest', $1, $2, {lease}) RETURNING job_id, public_id",
+        state,
+        reason,
+    )
+    await db.execute(
+        "INSERT INTO comparison_input (job_id, observation_id, input_order) VALUES ($1, $2, 1)",
+        job["job_id"],
+        observation["observation_id"],
+    )
+    return str(job["public_id"])
+
+
+def test_every_job_state_is_readable_and_only_success_has_outputs():
+    dsn = _require_db_url()
+    observation = _with_db(dsn, _submission_observation, SUBMIT_T0, 210.80)
+    states = {
+        "queued": None,
+        "running": None,
+        "retrying": "ARCHIVE_UNAVAILABLE",
+        "succeeded": None,
+        "rejected": "NOT_A_FITS_PRODUCT",
+        "failed": "ATTEMPT_LIMIT",
+    }
+    jobs = []
+    try:
+        with TestClient(_deployed(dsn)) as client:
+            for state, reason in states.items():
+                jobs.append(_with_db(dsn, _job_in_state, observation, state, reason))
+                response = client.get(f"/v1/jobs/{jobs[-1]}")
+                assert response.status_code == 200
+                outputs = [str(observation["public_id"])] if state == "succeeded" else []
+                assert response.json() == {
+                    "job_id": jobs[-1],
+                    "state": state,
+                    "stage": None,
+                    "reason_code": reason,
+                    "retryable": state == "retrying",
+                    "output_observation_ids": outputs,
+                    "output_source_ids": [],
+                    "output_track_ids": [],
+                }
+            missing = client.get(f"/v1/jobs/{uuid4()}")
+            assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "JOB_NOT_FOUND")
+            assert client.get("/v1/jobs/not-a-uuid").status_code == 422
+    finally:
+        _with_db(dsn, _cleanup_submissions, [observation], jobs)
+
+
+_WRITTEN = (
+    "SELECT (SELECT count(*) FROM comparison_job) + (SELECT count(*) FROM candidate_review) "
+    "+ (SELECT count(*) FROM observation)"
+)
+
+
+def _write_requests():
+    """One well-formed request for each route that writes."""
+    inputs = [{"observation_id": str(uuid4()), "order": order} for order in (1, 2)]
+    url = f"https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/level2/level2_{uuid4().hex}.fits"
+    return {
+        "/v1/observations/ingest": {"archive_url": url},
+        "/v1/comparisons": {"inputs": inputs, "algorithm_profile": "validated-v1"},
+        "/v1/measurements": {
+            "inputs": inputs,
+            "source_id": str(uuid4()),
+            "aperture_radius_pix": 2.5,
+        },
+        f"/v1/candidates/{uuid4()}/reviews": {"decision": "reject", "rationale": "One pixel"},
+    }
+
+
+def test_no_write_route_accepts_missing_wrong_or_borrowed_credentials():
+    dsn = _require_db_url()
+    submit, review = uuid4().hex, uuid4().hex
+    before = _with_db(dsn, lambda db: db.fetchval(_WRITTEN))
+    with TestClient(_deployed(dsn, submit, review)) as client:
+        for path, body in _write_requests().items():
+            own, other = (review, submit) if path.endswith("/reviews") else (submit, review)
+            for header in (
+                None,
+                "",
+                own,  # no scheme
+                f"Basic {own}",
+                "Bearer ",
+                f"Bearer {own} extra",
+                f"Bearer {uuid4().hex}",
+                f"Bearer {other}",  # a valid token for the other role
+            ):
+                headers = {} if header is None else {"Authorization": header}
+                response = client.post(path, json=body, headers=headers)
+                assert response.status_code == 401, (path, header)
+                assert response.json()["detail"] == {"code": "AUTHENTICATION_REQUIRED"}
+                assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert _with_db(dsn, lambda db: db.fetchval(_WRITTEN)) == before
+
+
+def test_malformed_requests_get_422_and_write_nothing():
+    dsn = _require_db_url()
+    submit, review = uuid4().hex, uuid4().hex
+    ingest, comparison, measurement, reviews = _write_requests().items()
+    one, two = comparison[1]["inputs"]
+    many = [{"observation_id": str(uuid4()), "order": order} for order in range(1, 102)]
+    place = {"ra_deg": 10.0, "dec_deg": 5.0}
+    cases = [
+        (ingest, {"archive_url": "https://example.org/level2_x.fits"}),
+        (ingest, {"max_bytes": 1}),  # unknown fields are refused, not ignored
+        (comparison, {"inputs": [one]}),
+        (comparison, {"inputs": [two, one]}),
+        (comparison, {"inputs": [one, {**one, "order": 2}]}),
+        (comparison, {"inputs": many}),
+        (comparison, {"inputs": [one, {**two, "plane_selector": "secondary"}]}),
+        (comparison, {"algorithm_profile": "experimental"}),
+        (comparison, {"cutout": {**place, "width_arcmin": 61}}),
+        (comparison, {"cutout": {**place, "ra_deg": 360, "width_arcmin": 5}}),
+        (measurement, {"source_id": None}),
+        (measurement, {"position": place}),  # two targets
+        (measurement, {"aperture_radius_pix": 0}),
+        (measurement, {"aperture_radius_pix": "wide"}),
+        (reviews, {"decision": "maybe"}),
+        (reviews, {"rationale": "  "}),
+    ]
+    before = _with_db(dsn, lambda db: db.fetchval(_WRITTEN))
+    with TestClient(_deployed(dsn, submit, review)) as client:
+        for (path, body), change in cases:
+            token = review if path.endswith("/reviews") else submit
+            response = client.post(
+                path, json={**body, **change}, headers={"Authorization": f"Bearer {token}"}
+            )
+            assert response.status_code == 422, (path, change, response.text)
+    assert _with_db(dsn, lambda db: db.fetchval(_WRITTEN)) == before
+
+
+def test_the_deployed_queue_limit_holds_back_science_jobs_but_not_ingest():
+    dsn = _require_db_url()
+    token = uuid4().hex
+    headers = {"Authorization": f"Bearer {token}"}
+    first = _with_db(dsn, _submission_observation, SUBMIT_T0, 210.80)
+    second = _with_db(dsn, _submission_observation, SUBMIT_T0 + timedelta(hours=81), 210.85)
+    filler = _with_db(
+        dsn,
+        lambda db: db.fetch(
+            "INSERT INTO comparison_job (job_type) "
+            "SELECT 'measurement' FROM generate_series(1, 50) RETURNING public_id"
+        ),
+    )
+    jobs = [str(row["public_id"]) for row in filler]
+    try:
+        with TestClient(_deployed(dsn, token)) as client:
+            body = {"inputs": _inputs(first, second), "algorithm_profile": "validated-v1"}
+            full = client.post("/v1/comparisons", json=body, headers=headers)
+            assert (full.status_code, full.json()["detail"]["code"]) == (429, "QUEUE_FULL")
+            assert full.headers["Retry-After"] == "60"
+            path, ingest = next(iter(_write_requests().items()))
+            accepted = client.post(path, json=ingest, headers=headers)
+            assert accepted.status_code == 202
+            jobs.append(accepted.json()["job_id"])
+            _with_db(dsn, _cleanup_submissions, [], jobs[:50])  # the queue drains
+            admitted = client.post("/v1/comparisons", json=body, headers=headers)
+            assert admitted.status_code == 202
+            jobs.append(admitted.json()["job_id"])
     finally:
         _with_db(dsn, _cleanup_submissions, [first, second], jobs)

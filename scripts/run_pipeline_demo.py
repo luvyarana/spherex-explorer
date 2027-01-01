@@ -179,7 +179,7 @@ def main() -> None:
                 width_arcmin=args.width_arcmin,
                 timeout=args.timeout,
             )
-        except DemoFailed as error:
+        except (DemoFailed, httpx.HTTPError) as error:
             raise SystemExit(f"Demonstration stopped: {error}") from None
     print(summary(result))
     if args.output:
