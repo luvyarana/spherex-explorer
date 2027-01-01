@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from services.api.production import build_app, parse_ingest_tokens, parse_reviewers
 from spherex_reduction import measurement_worker
-from spherex_reduction.ingest_worker import WORKER_APPLICATION_NAME
+from spherex_reduction.job_queue import WORKER_NAMES
 
 UNREACHABLE = "postgresql://nobody@127.0.0.1:1/none"
 
@@ -108,20 +108,23 @@ def test_production_wiring_against_postgres():
         assert client.post(target, json=review).status_code == 401
         done = client.post(target, json=review, headers={"Authorization": f"Bearer {review_token}"})
         assert done.status_code == 201 and done.json()["reviewer"] == "luvya"
-        # the worker probe follows a connected worker
+        # ready only while every kind of worker is connected
         assert client.get("/v1/health").json()["components"]["worker"] == "unavailable"
 
-        async def health_with_a_worker_connected():
-            worker = await asyncpg.connect(
-                dsn, server_settings={"application_name": WORKER_APPLICATION_NAME}
-            )
+        async def health_as_workers_connect():
+            workers, codes = [], []
             try:
-                return await asyncio.to_thread(client.get, "/v1/health")
+                for name in WORKER_NAMES.values():
+                    workers.append(
+                        await asyncpg.connect(dsn, server_settings={"application_name": name})
+                    )
+                    codes.append((await asyncio.to_thread(client.get, "/v1/health")).status_code)
             finally:
-                await worker.close()
+                for worker in workers:
+                    await worker.close()
+            return codes
 
-        health = asyncio.run(health_with_a_worker_connected())
-        assert health.status_code == 200, health.json()
+        assert asyncio.run(health_as_workers_connect()) == [503, 503, 200]
 
     async def cleanup():
         db = await asyncpg.connect(dsn)

@@ -31,11 +31,11 @@ CI runs these on every push, and runs `tests/test_api_postgres_integration.py`
 against a throwaway PostgreSQL 17 database with schema v2.2.
 
 `create_app(probes=...)` accepts asynchronous boolean probes for PostgreSQL
-and a recent worker heartbeat. All must return `True` for
+and the workers. All must return `True` for
 `GET /v1/health` to return 200. Missing, false, failed or timed-out probes
 return 503. Probes run concurrently with a two-second timeout each. Responses
-contain coarse component states only. Production adapters are not yet wired,
-so the default service returns 503. Legacy `/health` reports process health.
+contain coarse component states only. Without probes the service returns 503;
+`production.py` supplies both. Legacy `/health` reports process health.
 
 Request bounds (100 inputs, 60 arcminute cutout width, 50 pixel aperture
 radius) are provisional resource limits requiring workflow review. They do
@@ -253,10 +253,12 @@ becomes a stored observation is kept; every other download (failed,
 refused, fenced, or a duplicate of an observation already stored) is
 removed when its attempt ends.
 
-**Liveness.** The worker names its PostgreSQL connection
-`spherex-ingest-worker`; `ingest_worker.worker_connected(db)` is true while
-one is connected, even with an empty queue, and is the API's `worker`
-readiness probe.
+**Liveness.** Each worker names its PostgreSQL connection, for example
+`spherex-ingest-worker` (`job_queue.WORKER_NAMES`).
+`job_queue.workers_connected(db)` is true while at least one worker of every
+kind is connected, even with an empty queue, and is the API's `worker`
+readiness probe. So `GET /v1/health` answers 503 when any kind of job would
+wait with nobody to run it.
 
 #### Task 31 scope boundary
 

@@ -19,6 +19,13 @@ DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 60.0
 # A 2-second poll balances queue responsiveness against idle PostgreSQL load.
 DEFAULT_POLL_INTERVAL_SECONDS = 2.0
 MAX_ATTEMPTS = 3
+# Each worker names its PostgreSQL connection, so the API can see that it is
+# alive even when the queue is empty (workers_connected).
+WORKER_NAMES = {
+    "ingest": "spherex-ingest-worker",
+    "comparison": "spherex-comparison-worker",
+    "measurement": "spherex-measurement-worker",
+}
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +66,16 @@ SET status = $3, reason_code = $4, error_message = $5,
     lease_token = NULL, lease_expires_at = NULL
 WHERE {_ACTIVE}
 """
+
+
+async def workers_connected(db) -> bool:
+    """True when every job type has a worker holding a PostgreSQL connection."""
+    connected = await db.fetchval(
+        "SELECT count(DISTINCT application_name) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND application_name = ANY($1::text[])",
+        list(WORKER_NAMES.values()),
+    )
+    return connected == len(WORKER_NAMES)
 
 
 async def claim(db, job_type: str, *, lease_seconds: float = DEFAULT_LEASE_SECONDS):
