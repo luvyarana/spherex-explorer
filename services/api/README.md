@@ -216,6 +216,9 @@ without it the manifest's `git_sha` is null.
 The science workers mount the FITS store read-only, so they cannot change an
 input.
 
+`scripts/run_pipeline_demo.py` takes two images through all three kinds of job
+over the API; see [the recorded run](../../docs/research/task-a25-pipeline-demo.md).
+
 ## PostgreSQL job dispatch
 
 PostgreSQL is the queue and the source of job state and typed error codes.
