@@ -11,13 +11,19 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
+from functools import partial
 from pathlib import Path
 
+import asyncpg
 import pytest
 from conftest import DSN
+from fastapi.testclient import TestClient
 
+from services.api.production import build_app
 from spherex_reduction import comparison_worker
+from spherex_reduction.job_queue import poll_jobs
 
 ROOT = Path(__file__).parents[1]
 SCHEMA = (
@@ -179,5 +185,74 @@ def test_a_job_whose_worker_is_killed_is_done_once_by_the_next(
             "SELECT storage_uri FROM processing_artifact WHERE job_id = $1", job
         )
         assert Path(manifest).is_file()
+
+    queue(scenario)
+
+
+def test_a_database_crash_loses_no_job_and_the_worker_and_api_carry_on(
+    queue, moving_field, server, tmp_path, monkeypatch
+):
+    computing, resume = threading.Event(), threading.Event()
+    compare = comparison_worker.compare
+
+    def held(*arguments):
+        computing.set()
+        assert resume.wait(60)
+        return compare(*arguments)
+
+    async def scenario(q):
+        out = tmp_path / "out"
+        inputs = moving_field()
+        finished = await q.submit(inputs)
+        assert await comparison_worker.run_once(q.db, out)
+        before = await q.db.fetch("SELECT * FROM detection WHERE job_id = $1", finished)
+        interrupted, waiting = await q.submit(inputs), await q.submit(inputs)
+
+        monkeypatch.setattr(comparison_worker, "compare", held)
+        run_once = partial(
+            comparison_worker.run_once, directory=out, lease_seconds=2.0, heartbeat_interval=0.2
+        )
+        worker = asyncio.create_task(
+            poll_jobs(
+                server.dsn, run_once, application_name="recovery", once=False, poll_interval=0.1
+            )
+        )
+        with TestClient(build_app({"SPHEREX_DATABASE_URL": server.dsn})) as client:
+
+            async def database_state():
+                response = await asyncio.to_thread(client.get, "/v1/health")
+                return response.json()["components"]["postgresql"]
+
+            try:
+                assert await database_state() == "ready"
+                assert await asyncio.to_thread(computing.wait, 30)
+                await asyncio.to_thread(server.crash)
+                try:
+                    assert await database_state() == "unavailable"
+                    resume.set()
+                    await asyncio.sleep(0.5)  # several polls with no database to reach
+                    assert not worker.done(), "the worker gave up during the outage"
+                finally:
+                    await asyncio.to_thread(server.start)
+                    q.db = await asyncpg.connect(server.dsn)
+
+                async def both_done():
+                    rows = [await q.job(job) for job in (interrupted, waiting)]
+                    return all(row["status"] == "succeeded" for row in rows)
+
+                await _wait_for(both_done)
+                assert await database_state() == "ready"
+                run = (await q.job(interrupted))["public_id"]
+                status = await asyncio.to_thread(client.get, f"/v1/jobs/{run}")
+                assert status.json()["state"] == "succeeded"
+            finally:
+                resume.set()
+                worker.cancel()
+                await asyncio.gather(worker, return_exceptions=True)
+
+        assert await q.db.fetch("SELECT * FROM detection WHERE job_id = $1", finished) == before
+        assert [(await q.job(job))["attempt_count"] for job in (interrupted, waiting)] == [2, 1]
+        for job in (finished, interrupted, waiting):
+            assert await _results(q, job) == (9, 1, 1)
 
     queue(scenario)
