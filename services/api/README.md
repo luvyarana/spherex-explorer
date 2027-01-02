@@ -134,7 +134,9 @@ spherical footprints are excluded from region searches. Pagination orders by
 exposure midpoint and public UUID.
 
 `GET /v1/provenance/{run_id}` reports recorded job inputs by observation UUID,
-archive ID and SHA-256. Pass `PostgresProvenance(db, authorize)` as
+archive ID and SHA-256, and the run's result files (`artifacts`) by UUID, type
+and SHA-256. The server's file paths are not published. The run ID is the job
+ID, and scientific products link here through `provenance_url`. Pass `PostgresProvenance(db, authorize)` as
 `provenance`. The callback must authorize the run and its input metadata.
 The adapter returns 404 for a missing run and 409 when immutable input
 provenance is unavailable, including runs with no recorded input links.
@@ -147,7 +149,11 @@ otherwise) and is filtered in SQL. `GET /v1/tracks/{track_id}` returns track
 epochs, provisional status, motion rates and, when fitted, the rate
 variances; the off-diagonal covariance terms are null because the schema
 stores only per-axis uncertainties. `alternatives` stays empty until
-alternative links are stored. Pass `PostgresCandidateRead(pool, scope, authorize_track)` as
+alternative links are stored. Each epoch has the `provenance_url` of the run
+that detected it. `spectrum` and `light_curve` hold the measurements that
+followed the track, in the fields of a fixed source, and `residuals` the signed
+difference-image evidence at its detections; all three are empty when there is
+none. Pass `PostgresCandidateRead(pool, scope, authorize_track)` as
 `candidates` with schema v2.2. A missing or concealed track returns 404.
 
 Source spectrum and light curve routes read through `PostgresSourceScience(pool,
@@ -200,10 +206,9 @@ the body is checked first.
 
 `tests/test_api_appendix_a.py` compares the OpenAPI document with plan
 Appendix A: the exact set of `/v1` routes, the success and refusal codes of
-each, and the fields the plan names. Three parts of Appendix A are not built:
-responses carry no `provenance_url`, `GET /v1/provenance/{run_id}` lists the
-inputs but not the manifest or other artifacts, and tracks carry no spectra,
-light curves or residual evidence.
+each, and the fields the plan names. The
+[Task 35 report](../../docs/research/task-35-api-integration.md) maps every
+acceptance criterion to its tests and lists the limits.
 
 
 ## Run everything with Docker Compose (A25)
@@ -369,8 +374,8 @@ Residuals never enter tracks. `quality_flags` is a bitmask of `ResidualFlag`
 8 opposite sign next to it. `signed_flux` stays null because the flux of a
 residual is not measured yet.
 
-The API does not serve residuals or the refusal reason yet; read them from the
-database and the manifest.
+`GET /v1/tracks/{track_id}` returns the residuals at a track's detections. The
+other residuals and the refusal reason are only in the database and the manifest.
 
 | Code | State | Meaning |
 | --- | --- | --- |
@@ -422,8 +427,8 @@ manifest adds the throughput and the corrected total flux. No upper limits are
 stored: when to report one is still open (A18), and a limit can be computed
 from the stored flux and uncertainty.
 
-`GET /v1/sources/{source_id}/spectrum` and `/light-curve` read the rows of a
-source. No route serves a track's rows yet; `export_measurements` exports them.
+`GET /v1/sources/{source_id}/spectrum` and `/lightcurve` read the rows of a
+source, and `GET /v1/tracks/{track_id}` those of a track.
 
 | Code | State | Meaning |
 | --- | --- | --- |
