@@ -17,6 +17,11 @@ class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def provenance_url(run_id: UUID) -> str:
+    """Where a product's inputs and result files are listed (the run is its job)."""
+    return f"/v1/provenance/{run_id}"
+
+
 class SkyPosition(Contract):
     ra_deg: FiniteRA
     dec_deg: FiniteDec
@@ -160,9 +165,19 @@ class ProvenanceInput(Contract):
     sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
 
 
+class ProvenanceArtifact(Contract):
+    """A stored result file of the run; the server's own path is not published."""
+
+    artifact_id: UUID
+    artifact_type: str
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+    created_at: AwareDatetime
+
+
 class RunProvenance(Contract):
     run_id: UUID
     inputs: list[ProvenanceInput]
+    artifacts: list[ProvenanceArtifact] = Field(default_factory=list)
 
 
 class CandidateQuery(TimedSkyPageQuery):
@@ -187,7 +202,10 @@ class CandidatePage(Contract):
 
 
 class TrackEpoch(Contract):
+    """One member detection. Its run is given per epoch: a track may join several runs."""
+
     observation_id: UUID
+    provenance_url: str
     midpoint: AwareDatetime
     position: SkyPosition | None = None
     alternatives: list[SkyPosition] = Field(default_factory=list)
@@ -196,21 +214,12 @@ class TrackEpoch(Contract):
 FiniteRate = Annotated[float, Field(allow_inf_nan=False)]
 
 
-class TrackDetail(CandidateSummary):
-    epochs: list[TrackEpoch]
-    east_rate_arcsec_per_hour: FiniteRate | None = None
-    north_rate_arcsec_per_hour: FiniteRate | None = None
-    # Only the per-axis variances are stored; the off-diagonal terms are unknown (null).
-    rate_covariance: (
-        tuple[tuple[FiniteRate, FiniteRate | None], tuple[FiniteRate | None, FiniteRate]] | None
-    ) = None
-
-
 class SpectrumSample(Contract):
     """One measurement. An upper limit keeps its signed flux and carries the limit,
     max(0, flux) + limit_sigma x uncertainty, with its one-sided Gaussian confidence."""
 
     archive_id: str
+    provenance_url: str
     observation_time: AwareDatetime
     status: Literal["measured", "masked", "no_coverage", "upper_limit"]
     wavelength_um: FiniteRate | None = None
@@ -231,6 +240,33 @@ class LightCurveSample(SpectrumSample):
     plane_selector: str
     passband_key: str | None = None
     flux_method: str | None = None
+
+
+class TrackResidual(Contract):
+    """Signed difference-image evidence at one of the track's detections. It supports
+    the track but is never one of its epochs; positive means the target is brighter."""
+
+    observation_id: UUID
+    artifact_id: UUID
+    provenance_url: str
+    position: SkyPosition | None = None
+    peak_z: FiniteRate
+    npix: int = Field(ge=1)
+    flags: list[str] = Field(default_factory=list)
+
+
+class TrackDetail(CandidateSummary):
+    epochs: list[TrackEpoch]
+    east_rate_arcsec_per_hour: FiniteRate | None = None
+    north_rate_arcsec_per_hour: FiniteRate | None = None
+    # Only the per-axis variances are stored; the off-diagonal terms are unknown (null).
+    rate_covariance: (
+        tuple[tuple[FiniteRate, FiniteRate | None], tuple[FiniteRate | None, FiniteRate]] | None
+    ) = None
+    # Forced photometry that followed this track, in the fixed-source sample fields.
+    spectrum: list[SpectrumSample] = Field(default_factory=list)
+    light_curve: list[LightCurveSample] = Field(default_factory=list)
+    residuals: list[TrackResidual] = Field(default_factory=list)
 
 
 class SourceSpectrum(Contract):

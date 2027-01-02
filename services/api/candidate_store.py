@@ -12,7 +12,11 @@ from services.api.contracts import (
     SkyPosition,
     TrackDetail,
     TrackEpoch,
+    TrackResidual,
+    provenance_url,
 )
+from services.api.source_science import TRACK_MEASUREMENTS, light_curve_samples, spectrum_samples
+from spherex_reduction.residuals import ResidualFlag
 from spherex_reduction.track_quality import TrackQualityFlag
 
 # Bit i of candidate_track.quality_flags is the i-th TrackQualityFlag; new flags append.
@@ -99,14 +103,37 @@ WHERE ct.public_id = $1
 _TRACK_EPOCHS = """
 SELECT o.public_id AS observation_id,
        o.observation_time AS midpoint,
+       j.public_id AS run_id,
        d.ra_deg,
        d.dec_deg
 FROM track_detection td
 JOIN detection d ON d.detection_id = td.detection_id
+JOIN comparison_job j ON j.job_id = d.job_id
 JOIN observation o ON o.observation_id = d.observation_id
 WHERE td.track_id = $1
 ORDER BY o.observation_time, d.detection_id
 """
+
+_TRACK_RESIDUALS = """
+SELECT o.public_id AS observation_id,
+       a.public_id AS artifact_id,
+       j.public_id AS run_id,
+       r.ra_deg, r.dec_deg, r.peak_z, r.npix, r.quality_flags
+FROM track_detection td
+JOIN residual_detection rd USING (detection_id)
+JOIN difference_residual r USING (residual_id)
+JOIN processing_artifact a USING (artifact_id)
+JOIN comparison_job j ON j.job_id = r.job_id
+JOIN observation o ON o.observation_id = td.observation_id
+WHERE td.track_id = $1
+ORDER BY o.observation_time, r.residual_id
+"""
+
+
+def _position(row: Mapping[str, Any]) -> SkyPosition | None:
+    if row["ra_deg"] is None or row["dec_deg"] is None:
+        return None
+    return SkyPosition(ra_deg=row["ra_deg"], dec_deg=row["dec_deg"])
 
 
 class PostgresCandidateRead:
@@ -165,16 +192,13 @@ class PostgresCandidateRead:
         epochs: list[TrackEpoch] = []
         first_pos: SkyPosition | None = None
         for ep in epoch_rows:
-            pos = (
-                SkyPosition(ra_deg=ep["ra_deg"], dec_deg=ep["dec_deg"])
-                if ep["ra_deg"] is not None and ep["dec_deg"] is not None
-                else None
-            )
+            pos = _position(ep)
             if first_pos is None and pos is not None:
                 first_pos = pos
             epochs.append(
                 TrackEpoch(
                     observation_id=ep["observation_id"],
+                    provenance_url=provenance_url(ep["run_id"]),
                     midpoint=ep["midpoint"],
                     position=pos,
                 )
@@ -193,6 +217,8 @@ class PostgresCandidateRead:
         ):
             covariance = ((sigma_ra**2, None), (None, sigma_dec**2))  # correlation not stored
 
+        measurements = await self._db.fetch(TRACK_MEASUREMENTS, track_id)
+        residuals = await self._db.fetch(_TRACK_RESIDUALS, row["internal_id"])
         return TrackDetail(
             track_id=row["track_id"],
             position=first_pos,
@@ -203,4 +229,18 @@ class PostgresCandidateRead:
             east_rate_arcsec_per_hour=row["estimated_motion_ra"],
             north_rate_arcsec_per_hour=row["estimated_motion_dec"],
             rate_covariance=covariance,
+            spectrum=spectrum_samples(measurements),
+            light_curve=light_curve_samples(measurements),
+            residuals=[
+                TrackResidual(
+                    observation_id=item["observation_id"],
+                    artifact_id=item["artifact_id"],
+                    provenance_url=provenance_url(item["run_id"]),
+                    position=_position(item),
+                    peak_z=item["peak_z"],
+                    npix=item["npix"],
+                    flags=[flag.name.lower() for flag in ResidualFlag(item["quality_flags"])],
+                )
+                for item in residuals
+            ],
         )

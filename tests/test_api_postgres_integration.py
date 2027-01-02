@@ -9,6 +9,7 @@ that one track and its review stay behind by design.
 
 import asyncio
 import hashlib
+import json
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
+from conftest import DSN
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from scipy.stats import norm
@@ -32,6 +34,7 @@ from services.api.provenance import PostgresProvenance
 from services.api.review_auth import ReviewerGrant, create_review_app
 from services.api.source_science import PostgresSourceScience
 from services.api.source_search import PostgresSourceSearch
+from spherex_reduction import comparison_worker, measurement_worker
 
 
 def _require_db_url() -> str:
@@ -340,6 +343,8 @@ def test_api_adapters_end_to_end_against_postgres():
         assert trk["east_rate_arcsec_per_hour"] == pytest.approx(1.5)
         assert trk["rate_covariance"] == [[pytest.approx(0.01), None], [None, pytest.approx(0.04)]]
         assert client.get(f"/v1/tracks/{uuid4()}").status_code == 404
+        lineage = f"/v1/provenance/{ids['job'][1]}"
+        assert {epoch["provenance_url"] for epoch in trk["epochs"]} == {lineage}
 
         # sources, spectrum and light curve: limits are max(0, flux) + 3 sigma
         r_src = client.get("/v1/sources")
@@ -354,6 +359,7 @@ def test_api_adapters_end_to_end_against_postgres():
                 pytest.approx(6.5),
             ]
             assert rows[0]["limit_confidence"] == pytest.approx(norm.cdf(3.0))
+            assert {r["provenance_url"] for r in rows} == {lineage}
         assert all(p["passband_key"] is None for p in points)  # a detector is not a passband
 
         # reviews through the real bearer-token factory
@@ -1095,3 +1101,92 @@ def test_the_deployed_queue_limit_holds_back_science_jobs_but_not_ingest():
             jobs.append(admitted.json()["job_id"])
     finally:
         _with_db(dsn, _cleanup_submissions, [first, second], jobs)
+
+
+def _read(*paths):
+    """GET each path from the deployed app; every one must answer 200."""
+    with TestClient(_deployed(os.environ[DSN])) as client:  # a pool belongs to one event loop
+        responses = [client.get(path) for path in paths]
+    assert [r.status_code for r in responses] == [200] * len(paths), [r.text for r in responses]
+    return [r.json() for r in responses]
+
+
+def test_provenance_names_the_result_files_of_a_run_by_hash(queue, moving_field, tmp_path):
+    async def scenario(q):
+        job = await q.submit(moving_field())
+        run = (await q.job(job))["public_id"]
+        [waiting] = await asyncio.to_thread(_read, f"/v1/provenance/{run}")
+        assert (len(waiting["inputs"]), waiting["artifacts"]) == (3, [])
+
+        assert await comparison_worker.run_once(q.db, tmp_path / "out")
+        [manifest] = (tmp_path / "out").rglob("run_manifest.json")
+        [done] = await asyncio.to_thread(_read, f"/v1/provenance/{run}")
+        [artifact] = done["artifacts"]
+        assert artifact["artifact_type"] == "run_manifest"
+        assert artifact["sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
+        assert str(tmp_path) not in json.dumps(done)  # the server's paths stay private
+
+    queue(scenario)
+
+
+def test_a_followed_track_carries_its_measurements_and_residual_evidence(
+    queue, moving_field, tmp_path
+):
+    async def scenario(q):
+        found = await q.submit(moving_field())
+        assert await comparison_worker.run_once(q.db, tmp_path / "out")
+        members = await q.db.fetch(
+            "SELECT t.public_id, detection_id FROM candidate_track t "
+            "JOIN track_detection USING (track_id) JOIN detection d USING (detection_id) "
+            "JOIN observation o ON o.observation_id = d.observation_id "
+            "WHERE d.job_id = $1 ORDER BY o.observation_time",
+            found,
+        )
+        track = members[0]["public_id"]
+        [bare] = await asyncio.to_thread(_read, f"/v1/tracks/{track}")
+        assert (bare["spectrum"], bare["light_curve"], bare["residuals"]) == ([], [], [])
+
+        # This field is too small for difference mode, so its evidence is stored here.
+        artifact = await q.db.fetchrow(
+            "INSERT INTO processing_artifact (job_id, artifact_type, storage_uri) "
+            "VALUES ($1, 'difference_fits', $2) RETURNING artifact_id, public_id",
+            found, f"{tmp_path}/difference_2.fits",
+        )  # fmt: skip
+        residual = await q.db.fetchval(
+            "INSERT INTO difference_residual (artifact_id, job_id, artifact_type, x_pixel, "
+            "y_pixel, ra_deg, dec_deg, peak_z, npix, quality_flags) "
+            "VALUES ($1, $2, 'difference_fits', 3, 20, 120.0, 30.0, -7.5, 4, 9) "
+            "RETURNING residual_id",
+            artifact["artifact_id"], found,
+        )  # fmt: skip
+        await q.db.execute(
+            "INSERT INTO residual_detection (residual_id, detection_id, job_id) "
+            "VALUES ($1, $2, $3)",
+            residual, members[1]["detection_id"], found,
+        )  # fmt: skip
+        followed = await q.submit_measurement(q.observations, track_id=str(track))
+        assert await measurement_worker.run_once(q.db, tmp_path / "out")
+
+        [detail] = await asyncio.to_thread(_read, f"/v1/tracks/{track}")
+        run = f"/v1/provenance/{(await q.job(followed))['public_id']}"
+        for samples in (detail["spectrum"], detail["light_curve"]):
+            assert len(samples) == 3
+            assert {sample["provenance_url"] for sample in samples} == {run}
+        assert {p["flux_method"] for p in detail["light_curve"]} == {"forced_track"}
+        comparison = f"/v1/provenance/{(await q.job(found))['public_id']}"
+        assert detail["residuals"] == [
+            {
+                "observation_id": detail["epochs"][1]["observation_id"],
+                "artifact_id": str(artifact["public_id"]),
+                "provenance_url": comparison,
+                "position": {"ra_deg": 120.0, "dec_deg": 30.0},
+                "peak_z": -7.5,
+                "npix": 4,
+                "flags": ["edge", "dipole"],
+            }
+        ]
+        assert len(detail["epochs"]) == 3  # a residual is evidence, not an epoch
+        runs = await asyncio.to_thread(_read, run, comparison)
+        assert [len(item["artifacts"]) for item in runs] == [1, 2]
+
+    queue(scenario)
