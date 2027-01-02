@@ -160,9 +160,19 @@ class ProvenanceInput(Contract):
     sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
 
 
+class ProvenanceArtifact(Contract):
+    """A stored result file of the run; the server's own path is not published."""
+
+    artifact_id: UUID
+    artifact_type: str
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+    created_at: AwareDatetime
+
+
 class RunProvenance(Contract):
     run_id: UUID
     inputs: list[ProvenanceInput]
+    artifacts: list[ProvenanceArtifact] = Field(default_factory=list)
 
 
 class CandidateQuery(TimedSkyPageQuery):

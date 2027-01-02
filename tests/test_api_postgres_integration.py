@@ -9,6 +9,7 @@ that one track and its review stay behind by design.
 
 import asyncio
 import hashlib
+import json
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
+from conftest import DSN
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from scipy.stats import norm
@@ -32,6 +34,7 @@ from services.api.provenance import PostgresProvenance
 from services.api.review_auth import ReviewerGrant, create_review_app
 from services.api.source_science import PostgresSourceScience
 from services.api.source_search import PostgresSourceSearch
+from spherex_reduction import comparison_worker
 
 
 def _require_db_url() -> str:
@@ -1095,3 +1098,30 @@ def test_the_deployed_queue_limit_holds_back_science_jobs_but_not_ingest():
             jobs.append(admitted.json()["job_id"])
     finally:
         _with_db(dsn, _cleanup_submissions, [first, second], jobs)
+
+
+def _read(app, *paths):
+    """GET each path from the deployed app; every one must answer 200."""
+    with TestClient(app) as client:
+        responses = [client.get(path) for path in paths]
+    assert [r.status_code for r in responses] == [200] * len(paths), [r.text for r in responses]
+    return [r.json() for r in responses]
+
+
+def test_provenance_names_the_result_files_of_a_run_by_hash(queue, moving_field, tmp_path):
+    async def scenario(q):
+        job = await q.submit(moving_field())
+        run = (await q.job(job))["public_id"]
+        app = _deployed(os.environ[DSN])
+        [waiting] = await asyncio.to_thread(_read, app, f"/v1/provenance/{run}")
+        assert (len(waiting["inputs"]), waiting["artifacts"]) == (3, [])
+
+        assert await comparison_worker.run_once(q.db, tmp_path / "out")
+        [manifest] = (tmp_path / "out").rglob("run_manifest.json")
+        [done] = await asyncio.to_thread(_read, app, f"/v1/provenance/{run}")
+        [artifact] = done["artifacts"]
+        assert artifact["artifact_type"] == "run_manifest"
+        assert artifact["sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
+        assert str(tmp_path) not in json.dumps(done)  # the server's paths stay private
+
+    queue(scenario)

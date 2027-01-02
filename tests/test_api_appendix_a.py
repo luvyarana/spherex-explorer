@@ -42,7 +42,9 @@ FIELDS = {
     "SpectrumSample": {"wavelength_um", "flux_ujy", "flux_uncertainty_ujy", "status"},
     "LightCurveSample": {"passband_key", "flux_ujy", "upper_limit_ujy", "status"},
     "CandidateReviewResult": {"decision", "rationale", "reviewer"},
+    "RunProvenance": {"run_id", "inputs", "artifacts"},
     "ProvenanceInput": {"archive_id", "sha256"},
+    "ProvenanceArtifact": {"artifact_id", "artifact_type", "sha256"},
 }  # fmt: skip
 
 

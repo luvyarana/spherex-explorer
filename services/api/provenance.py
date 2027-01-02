@@ -1,12 +1,18 @@
-"""Expose immutable inputs for a run the caller may inspect."""
+"""Expose the immutable inputs and result files of a run the caller may inspect."""
 
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from fastapi import HTTPException
 
-from services.api.contracts import ProvenanceInput, RunProvenance
+from services.api.contracts import ProvenanceArtifact, ProvenanceInput, RunProvenance
 from spherex_reduction.api_store import ApiConnection, NotResolvable, export_inputs
+
+_ARTIFACTS = """
+SELECT a.public_id AS artifact_id, a.artifact_type, a.sha256, a.created_at
+FROM processing_artifact a JOIN comparison_job j USING (job_id)
+WHERE j.public_id = $1 ORDER BY a.artifact_id
+"""
 
 
 class PostgresProvenance:
@@ -26,6 +32,7 @@ class PostgresProvenance:
             raise HTTPException(404, detail={"code": "RUN_NOT_FOUND"}) from None
         except NotResolvable:
             raise HTTPException(409, detail={"code": "PROVENANCE_UNAVAILABLE"}) from None
+        artifacts = await self._db.fetch(_ARTIFACTS, run_id)
 
         return RunProvenance(
             run_id=run_id,
@@ -35,4 +42,5 @@ class PostgresProvenance:
                 )
                 for item in inputs
             ],
+            artifacts=[ProvenanceArtifact(**row) for row in artifacts],
         )
