@@ -1100,9 +1100,9 @@ def test_the_deployed_queue_limit_holds_back_science_jobs_but_not_ingest():
         _with_db(dsn, _cleanup_submissions, [first, second], jobs)
 
 
-def _read(app, *paths):
+def _read(*paths):
     """GET each path from the deployed app; every one must answer 200."""
-    with TestClient(app) as client:
+    with TestClient(_deployed(os.environ[DSN])) as client:  # a pool belongs to one event loop
         responses = [client.get(path) for path in paths]
     assert [r.status_code for r in responses] == [200] * len(paths), [r.text for r in responses]
     return [r.json() for r in responses]
@@ -1112,13 +1112,12 @@ def test_provenance_names_the_result_files_of_a_run_by_hash(queue, moving_field,
     async def scenario(q):
         job = await q.submit(moving_field())
         run = (await q.job(job))["public_id"]
-        app = _deployed(os.environ[DSN])
-        [waiting] = await asyncio.to_thread(_read, app, f"/v1/provenance/{run}")
+        [waiting] = await asyncio.to_thread(_read, f"/v1/provenance/{run}")
         assert (len(waiting["inputs"]), waiting["artifacts"]) == (3, [])
 
         assert await comparison_worker.run_once(q.db, tmp_path / "out")
         [manifest] = (tmp_path / "out").rglob("run_manifest.json")
-        [done] = await asyncio.to_thread(_read, app, f"/v1/provenance/{run}")
+        [done] = await asyncio.to_thread(_read, f"/v1/provenance/{run}")
         [artifact] = done["artifacts"]
         assert artifact["artifact_type"] == "run_manifest"
         assert artifact["sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
