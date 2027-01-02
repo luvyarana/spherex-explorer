@@ -343,6 +343,8 @@ def test_api_adapters_end_to_end_against_postgres():
         assert trk["east_rate_arcsec_per_hour"] == pytest.approx(1.5)
         assert trk["rate_covariance"] == [[pytest.approx(0.01), None], [None, pytest.approx(0.04)]]
         assert client.get(f"/v1/tracks/{uuid4()}").status_code == 404
+        lineage = f"/v1/provenance/{ids['job'][1]}"
+        assert {epoch["provenance_url"] for epoch in trk["epochs"]} == {lineage}
 
         # sources, spectrum and light curve: limits are max(0, flux) + 3 sigma
         r_src = client.get("/v1/sources")
@@ -357,6 +359,7 @@ def test_api_adapters_end_to_end_against_postgres():
                 pytest.approx(6.5),
             ]
             assert rows[0]["limit_confidence"] == pytest.approx(norm.cdf(3.0))
+            assert {r["provenance_url"] for r in rows} == {lineage}
         assert all(p["passband_key"] is None for p in points)  # a detector is not a passband
 
         # reviews through the real bearer-token factory

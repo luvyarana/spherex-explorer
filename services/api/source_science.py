@@ -11,6 +11,7 @@ from services.api.contracts import (
     SourceLightCurve,
     SourceSpectrum,
     SpectrumSample,
+    provenance_url,
 )
 
 
@@ -24,6 +25,7 @@ AuthorizeSource = Callable[[UUID, str | None], Awaitable[bool]]
 
 _MEASUREMENTS = """
 SELECT o.archive_id,
+       j.public_id AS run_id,
        o.observation_time,
        m.plane_selector,
        m.value_status,
@@ -37,6 +39,7 @@ SELECT o.archive_id,
 FROM source_measurement m
 JOIN source s USING (source_id)
 JOIN observation o USING (observation_id)
+JOIN comparison_job j USING (job_id)
 WHERE s.public_id = $1
 ORDER BY o.observation_time, m.measurement_id
 """
@@ -52,6 +55,7 @@ def _sample_fields(row: Mapping[str, Any]) -> dict:
         confidence = float(norm.cdf(k))
     return {
         "archive_id": row["archive_id"],
+        "provenance_url": provenance_url(row["run_id"]),
         "observation_time": row["observation_time"],
         "status": "upper_limit" if is_limit else row["value_status"],
         "wavelength_um": row["effective_wavelength_um"],

@@ -12,6 +12,7 @@ from services.api.contracts import (
     SkyPosition,
     TrackDetail,
     TrackEpoch,
+    provenance_url,
 )
 from spherex_reduction.track_quality import TrackQualityFlag
 
@@ -99,10 +100,12 @@ WHERE ct.public_id = $1
 _TRACK_EPOCHS = """
 SELECT o.public_id AS observation_id,
        o.observation_time AS midpoint,
+       j.public_id AS run_id,
        d.ra_deg,
        d.dec_deg
 FROM track_detection td
 JOIN detection d ON d.detection_id = td.detection_id
+JOIN comparison_job j ON j.job_id = d.job_id
 JOIN observation o ON o.observation_id = d.observation_id
 WHERE td.track_id = $1
 ORDER BY o.observation_time, d.detection_id
@@ -175,6 +178,7 @@ class PostgresCandidateRead:
             epochs.append(
                 TrackEpoch(
                     observation_id=ep["observation_id"],
+                    provenance_url=provenance_url(ep["run_id"]),
                     midpoint=ep["midpoint"],
                     position=pos,
                 )

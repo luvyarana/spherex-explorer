@@ -17,6 +17,11 @@ class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def provenance_url(run_id: UUID) -> str:
+    """Where a product's inputs and result files are listed (the run is its job)."""
+    return f"/v1/provenance/{run_id}"
+
+
 class SkyPosition(Contract):
     ra_deg: FiniteRA
     dec_deg: FiniteDec
@@ -197,7 +202,10 @@ class CandidatePage(Contract):
 
 
 class TrackEpoch(Contract):
+    """One member detection. Its run is given per epoch: a track may join several runs."""
+
     observation_id: UUID
+    provenance_url: str
     midpoint: AwareDatetime
     position: SkyPosition | None = None
     alternatives: list[SkyPosition] = Field(default_factory=list)
@@ -221,6 +229,7 @@ class SpectrumSample(Contract):
     max(0, flux) + limit_sigma x uncertainty, with its one-sided Gaussian confidence."""
 
     archive_id: str
+    provenance_url: str
     observation_time: AwareDatetime
     status: Literal["measured", "masked", "no_coverage", "upper_limit"]
     wavelength_um: FiniteRate | None = None

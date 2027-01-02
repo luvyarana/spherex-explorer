@@ -38,9 +38,13 @@ FIELDS = {
     "ObservationSummary": {"observation_id", "band", "product", "capabilities"},
     "CandidateSummary": {"track_id", "flags", "review_state"},
     "TrackDetail": {"track_id", "epochs", "rate_covariance", "flags"},
-    "TrackEpoch": {"position", "alternatives"},
-    "SpectrumSample": {"wavelength_um", "flux_ujy", "flux_uncertainty_ujy", "status"},
-    "LightCurveSample": {"passband_key", "flux_ujy", "upper_limit_ujy", "status"},
+    "TrackEpoch": {"position", "alternatives", "provenance_url"},
+    "SpectrumSample": {
+        "wavelength_um", "flux_ujy", "flux_uncertainty_ujy", "status", "provenance_url",
+    },
+    "LightCurveSample": {
+        "passband_key", "flux_ujy", "upper_limit_ujy", "status", "provenance_url",
+    },
     "CandidateReviewResult": {"decision", "rationale", "reviewer"},
     "RunProvenance": {"run_id", "inputs", "artifacts"},
     "ProvenanceInput": {"archive_id", "sha256"},
