@@ -275,7 +275,9 @@ still fails transiently becomes `retrying` and is claimed again on the next
 poll, at most three attempts in all. A job whose worker dies keeps its lease
 until it expires, is then claimed again, and after three attempts fails with
 `ATTEMPT_LIMIT`. An unexpected error in one job is logged and the worker
-carries on; a lost database connection is reopened.
+carries on. While the database is down, the worker tries to reconnect on every
+poll. The [A27 report](../../docs/research/task-a27-recovery.md) records what
+happens to jobs when a worker is killed or the database crashes.
 
 **Reason codes** a client can see in `reason_code`:
 

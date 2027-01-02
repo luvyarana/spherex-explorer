@@ -280,30 +280,30 @@ def queue():
                     "AND status IN ('queued', 'retrying', 'running')"
                 )
                 return await scenario(queue)
-            finally:
-                sources = await db.fetch(
+            finally:  # queue.db, not db: a scenario may have had to reconnect
+                sources = await queue.db.fetch(
                     "DELETE FROM source_measurement WHERE job_id = ANY($1::bigint[]) "
                     "RETURNING source_id",
                     queue.jobs,
                 )
-                await db.execute(
+                await queue.db.execute(
                     "DELETE FROM source WHERE source_id = ANY($1::bigint[])",
                     [row["source_id"] for row in sources],
                 )
-                await db.execute(
+                await queue.db.execute(
                     "DELETE FROM candidate_track WHERE track_id IN (SELECT track_id "
                     "FROM track_detection JOIN detection USING (detection_id) "
                     "WHERE job_id = ANY($1::bigint[]))",
                     queue.jobs,
                 )
-                await db.execute(
+                await queue.db.execute(
                     "DELETE FROM comparison_job WHERE job_id = ANY($1::bigint[])", queue.jobs
                 )
-                await db.execute(
+                await queue.db.execute(
                     "DELETE FROM observation WHERE observation_id = ANY($1::bigint[])",
                     queue.observations,
                 )
-                await db.close()
+                await queue.db.close()
 
         return asyncio.run(main())
 

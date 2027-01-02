@@ -153,7 +153,8 @@ async def poll_jobs(
 
     An unexpected error in one job is logged and the loop goes on: that job
     keeps its lease until it expires, is then claimed again, and fails with
-    ATTEMPT_LIMIT after three attempts. A lost connection is reopened.
+    ATTEMPT_LIMIT after three attempts. A lost connection is reopened, trying
+    again on every poll while the database is away.
     """
     import asyncpg
 
@@ -167,12 +168,19 @@ async def poll_jobs(
     try:
         while True:
             try:
-                processed = await run_once(db)
-            except Exception:
-                log.exception("job failed unexpectedly; continuing")
-                processed = False
                 if db.is_closed():
                     db = await connect()
+                processed = await run_once(db)
+            except Exception as error:
+                # One line per poll while the database is away, a traceback for other faults.
+                lost = db.is_closed()
+                log.error(
+                    "%s failed; continuing: %r",
+                    "database connection" if lost else "job",
+                    error,
+                    exc_info=not lost,
+                )
+                processed = False
             if once:
                 return
             if not processed:
