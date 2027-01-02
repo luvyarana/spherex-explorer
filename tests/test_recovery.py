@@ -82,7 +82,7 @@ class Server:
         self._run("pg_ctl", "-o", options, "-l", str(self._log), "-w", "start")
 
     def crash(self) -> None:
-        """Kill every server process with no shutdown work, as a power cut would."""
+        """Kill every server process at once, with no shutdown work."""
         self._run("pg_ctl", "-m", "immediate", "-w", "stop")
 
 
