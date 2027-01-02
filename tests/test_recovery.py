@@ -192,7 +192,7 @@ def test_a_job_whose_worker_is_killed_is_done_once_by_the_next(
 
 
 def test_a_database_crash_loses_no_job_and_the_worker_and_api_carry_on(
-    queue, moving_field, server, tmp_path, monkeypatch
+    queue, moving_field, server, tmp_path, monkeypatch, caplog
 ):
     computing, resume = threading.Event(), threading.Event()
     compare = comparison_worker.compare
@@ -234,6 +234,9 @@ def test_a_database_crash_loses_no_job_and_the_worker_and_api_carry_on(
                     resume.set()
                     await asyncio.sleep(0.5)  # several polls with no database to reach
                     assert not worker.done(), "the worker gave up during the outage"
+                    log = [r for r in caplog.records if r.name == "spherex_reduction.job_queue"]
+                    assert len(log) > 1
+                    assert not any(record.exc_info for record in log)  # one line per poll
                 finally:
                     await asyncio.to_thread(server.start)
                     q.db = await asyncpg.connect(server.dsn)

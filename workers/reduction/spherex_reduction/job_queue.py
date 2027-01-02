@@ -171,8 +171,15 @@ async def poll_jobs(
                 if db.is_closed():
                     db = await connect()
                 processed = await run_once(db)
-            except Exception:
-                log.exception("job or database connection failed; continuing")
+            except Exception as error:
+                # One line per poll while the database is away, a traceback for other faults.
+                lost = db.is_closed()
+                log.error(
+                    "%s failed; continuing: %r",
+                    "database connection" if lost else "job",
+                    error,
+                    exc_info=not lost,
+                )
                 processed = False
             if once:
                 return
