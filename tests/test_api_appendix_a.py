@@ -37,8 +37,11 @@ FIELDS = {
     "ObservationPage": {"observations", "next_offset"},
     "ObservationSummary": {"observation_id", "band", "product", "capabilities"},
     "CandidateSummary": {"track_id", "flags", "review_state"},
-    "TrackDetail": {"track_id", "epochs", "rate_covariance", "flags"},
+    "TrackDetail": {
+        "track_id", "epochs", "rate_covariance", "flags", "spectrum", "light_curve", "residuals",
+    },
     "TrackEpoch": {"position", "alternatives", "provenance_url"},
+    "TrackResidual": {"peak_z", "position", "provenance_url"},
     "SpectrumSample": {
         "wavelength_um", "flux_ujy", "flux_uncertainty_ujy", "status", "provenance_url",
     },

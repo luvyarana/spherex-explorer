@@ -214,16 +214,6 @@ class TrackEpoch(Contract):
 FiniteRate = Annotated[float, Field(allow_inf_nan=False)]
 
 
-class TrackDetail(CandidateSummary):
-    epochs: list[TrackEpoch]
-    east_rate_arcsec_per_hour: FiniteRate | None = None
-    north_rate_arcsec_per_hour: FiniteRate | None = None
-    # Only the per-axis variances are stored; the off-diagonal terms are unknown (null).
-    rate_covariance: (
-        tuple[tuple[FiniteRate, FiniteRate | None], tuple[FiniteRate | None, FiniteRate]] | None
-    ) = None
-
-
 class SpectrumSample(Contract):
     """One measurement. An upper limit keeps its signed flux and carries the limit,
     max(0, flux) + limit_sigma x uncertainty, with its one-sided Gaussian confidence."""
@@ -250,6 +240,33 @@ class LightCurveSample(SpectrumSample):
     plane_selector: str
     passband_key: str | None = None
     flux_method: str | None = None
+
+
+class TrackResidual(Contract):
+    """Signed difference-image evidence at one of the track's detections. It supports
+    the track but is never one of its epochs; positive means the target is brighter."""
+
+    observation_id: UUID
+    artifact_id: UUID
+    provenance_url: str
+    position: SkyPosition | None = None
+    peak_z: FiniteRate
+    npix: int = Field(ge=1)
+    flags: list[str] = Field(default_factory=list)
+
+
+class TrackDetail(CandidateSummary):
+    epochs: list[TrackEpoch]
+    east_rate_arcsec_per_hour: FiniteRate | None = None
+    north_rate_arcsec_per_hour: FiniteRate | None = None
+    # Only the per-axis variances are stored; the off-diagonal terms are unknown (null).
+    rate_covariance: (
+        tuple[tuple[FiniteRate, FiniteRate | None], tuple[FiniteRate | None, FiniteRate]] | None
+    ) = None
+    # Forced photometry that followed this track, in the fixed-source sample fields.
+    spectrum: list[SpectrumSample] = Field(default_factory=list)
+    light_curve: list[LightCurveSample] = Field(default_factory=list)
+    residuals: list[TrackResidual] = Field(default_factory=list)
 
 
 class SourceSpectrum(Contract):
