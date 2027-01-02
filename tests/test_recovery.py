@@ -5,6 +5,7 @@ skip when no PostgreSQL server programs are installed.
 """
 
 import asyncio
+import hashlib
 import os
 import shutil
 import signal
@@ -13,16 +14,17 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
 import asyncpg
 import pytest
-from conftest import DSN
+from conftest import DSN, job_input
 from fastapi.testclient import TestClient
 
 from services.api.production import build_app
-from spherex_reduction import comparison_worker
+from spherex_reduction import comparison_worker, measurement_worker
 from spherex_reduction.job_queue import poll_jobs
 
 ROOT = Path(__file__).parents[1]
@@ -254,5 +256,62 @@ def test_a_database_crash_loses_no_job_and_the_worker_and_api_carry_on(
         assert [(await q.job(job))["attempt_count"] for job in (interrupted, waiting)] == [2, 1]
         for job in (finished, interrupted, waiting):
             assert await _results(q, job) == (9, 1, 1)
+
+    queue(scenario)
+
+
+def test_duplicate_submissions_and_racing_workers_publish_one_result(
+    queue, science_frame, server, tmp_path
+):
+    token = "recovery-token"
+    app = build_app(
+        {
+            "SPHEREX_DATABASE_URL": server.dsn,
+            "SPHEREX_INGEST_TOKENS": hashlib.sha256(token.encode()).hexdigest(),
+        }
+    )
+
+    async def scenario(q):
+        [stored] = await q.store([job_input(science_frame().path)])
+        observation = await q.db.fetchval(
+            "SELECT public_id FROM observation WHERE observation_id = $1", stored
+        )
+        body = {
+            "inputs": [{"observation_id": str(observation), "order": 1}],
+            "position": {"ra_deg": 120.0, "dec_deg": 30.0},
+            "aperture_radius_pix": 2.5,
+        }
+
+        def submit_at_once(client, times):
+            with ThreadPoolExecutor(times) as callers:
+                sent = [
+                    callers.submit(client.post, "/v1/measurements", json=body) for _ in range(times)
+                ]
+            assert {response.result().status_code for response in sent} == {202}
+            return {response.result().json()["job_id"] for response in sent}
+
+        workers = [await asyncpg.connect(server.dsn) for _ in range(3)]
+        with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
+            [run] = await asyncio.to_thread(submit_at_once, client, 8)
+            claimed = await asyncio.gather(
+                *(measurement_worker.run_once(db, tmp_path / "out") for db in workers)
+            )
+            assert sorted(claimed) == [False, False, True]
+            # Asking again after it finished gives the same run, and no new work.
+            assert await asyncio.to_thread(submit_at_once, client, 2) == {run}
+        for db in workers:
+            await db.close()
+        assert not await measurement_worker.run_once(q.db, tmp_path / "out")
+        jobs = await q.db.fetch(
+            "SELECT j.job_id, j.status, j.attempt_count FROM comparison_job j "
+            "JOIN comparison_input USING (job_id) WHERE observation_id = $1",
+            stored,
+        )
+        q.jobs += [row["job_id"] for row in jobs]
+        [job] = jobs
+        assert (job["status"], job["attempt_count"]) == ("succeeded", 1)
+        assert await q.count("source_measurement", job["job_id"]) == 1
+        assert await q.count("processing_artifact", job["job_id"]) == 1
+        assert await q.db.fetchval("SELECT count(*) FROM source") == 1
 
     queue(scenario)
